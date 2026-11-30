@@ -30,6 +30,8 @@ import { AuditLog } from "./pages/AuditLog"
 import { RepFilingManage } from "./pages/RepFilingManage"
 import { VendorAccessManage } from "./pages/VendorAccessManage"
 import { PharmaAccessTasks } from "./pages/vendor-access/PharmaAccessTasks"
+import { ProviderAdmissionGate, ProviderAdmissionNotice } from "./pages/vendor-access/ProviderAdmissionGate"
+import { useProviderAdmission } from "./pages/vendor-access/providerAdmission"
 import { PharmaCooperation } from "./pages/PharmaCooperation"
 import { RoleManage } from "./pages/RoleManage"
 import { RolePreview } from "./pages/RolePreview"
@@ -875,6 +877,8 @@ function AppShell() {
 
   // 合作状态实时订阅（用于顶栏下方常驻「已暂停 / 已终止」提示横幅，药厂侧变更即时生效）
   const servingScope = useServingScope()
+  // 服务商准入状态（《准入管理》：建号 ≠ 可用）——未准入时业务页拦截 + 常驻横幅；准入通过自动解除
+  const providerAdmission = useProviderAdmission(principal, currentPage)
   // Toast 容器已上移到 Root（SessionToastContext），AppShell 不再自带
   const [switchingAccount, setSwitchingAccount] = useState<string | null>(null)
   // 切换服务药厂（免重新认证）：浮层选药厂 → 网关换发会话 → 业务树重建、数据重置
@@ -984,6 +988,18 @@ function AppShell() {
   }
 
   function renderPage() {
+    // 未准入的服务商：业务页（工作台/任务执行/医院拜访/绩效/导出）替换为准入引导或拦截面板
+    const gatedAdmission = providerAdmission.gated ? providerAdmission.state : null
+    if (gatedAdmission) {
+      return (
+        <ProviderAdmissionGate
+          page={currentPage}
+          state={gatedAdmission}
+          tenantName={principal.realm === "TENANT" ? principal.tenantName : ""}
+          onNavigate={navigate}
+        />
+      )
+    }
     switch (currentPage) {
       case "dashboard":
         return (
@@ -1825,6 +1841,17 @@ function AppShell() {
                   : `当前服务药厂「${servingScope.scope.pharmaName}」合作已终止${servingScope.cooperationReason ? `（${servingScope.cooperationReason}）` : ""}：当前为只读归档模式，仅支持查阅与导出历史业务数据，所有业务写操作已禁用。`}
               </span>
             </div>
+          )}
+
+        {/* 服务商未准入常驻横幅（《准入管理》：未准入不得承接业务）；落地引导页自带说明，不再重复 */}
+        {!isBaiyeeAI &&
+          providerAdmission.blocked &&
+          providerAdmission.state &&
+          currentPage !== "dashboard" && (
+            <ProviderAdmissionNotice
+              state={providerAdmission.state}
+              onGoAccess={() => navigate("vendor-access")}
+            />
           )}
 
         {/* Page content */}

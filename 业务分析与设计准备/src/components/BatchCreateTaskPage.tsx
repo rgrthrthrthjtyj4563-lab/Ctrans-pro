@@ -17,6 +17,7 @@ import {
   varietyPriceBook,
 } from "../domain/taskV4"
 import { useTaskData, type MutationResult } from "../context/TaskDataContext"
+import { useProductNames } from "../hooks/useProductNames"
 import {
   amountForQty,
   deriveCategoryItems,
@@ -412,6 +413,9 @@ export function BatchCreateTaskPage({
 }: Props) {
   const { varieties, priceBooks, auths, budgetPlans, createTaskBatch } =
     useTaskData()
+  // 品种名称统一口径：选品、已选回显、摘要显示「完整通用名（商品名）」；
+  // 选中值 / 传给 createTaskBatch 的仍是任务链既有的品种名称（tradeName），搜索同时支持通用名、商品名、批准文号
+  const productNames = useProductNames()
 
   const [step, setStep] = useState(0)
   const [varietySel, setVarietySel] = useState<string[]>([])
@@ -488,11 +492,18 @@ export function BatchCreateTaskPage({
 
   // ─── 派生数据 ───────────────────────────────────────────────
 
-  /** 可选品种 = 有服务商授权且绑定生效价目表 */
+  /**
+   * 可选品种 = 有服务商授权且绑定生效价目表。
+   * 任务链按名称（tradeName）识别品种：多条档案同名时无法唯一落到一款药，这类名称不进候选，
+   * 避免选了 A 却按「命中的第一条」记到 B 头上。
+   */
   const varietyOptions = useMemo(() => {
     const names = new Set(auths.map((a) => a.varietyName))
+    const keyCount = new Map<string, number>()
+    varieties.forEach((v) => keyCount.set(v.tradeName, (keyCount.get(v.tradeName) ?? 0) + 1))
     return varieties.filter(
       (v) =>
+        keyCount.get(v.tradeName) === 1 &&
         names.has(v.tradeName) &&
         isPriceBookActive(varietyPriceBook(v, priceBooks)),
     )
@@ -501,9 +512,12 @@ export function BatchCreateTaskPage({
   /** 品种集合的共享价目表；跨表混选被选择器禁用，此处为兜底（不一致 → undefined） */
   function bookFor(sel: string[]): PriceBook | undefined {
     if (!sel.length) return undefined
+    // 名称必须唯一对应一条档案才取价目表；同名多条时不取（不取第一条）
     const books = sel.map((name) =>
       varietyPriceBook(
-        varieties.find((v) => v.tradeName === name),
+        varieties.filter((v) => v.tradeName === name).length === 1
+          ? varieties.find((v) => v.tradeName === name)
+          : undefined,
         priceBooks,
       ),
     )
@@ -646,8 +660,8 @@ export function BatchCreateTaskPage({
   /** 品种集合摘要：多选时行内只显计数（悬停 title 看全量名单），单选显名称 */
   function varietySummary(): { text: string; full: string | undefined } {
     return varietySel.length > 1
-      ? { text: `共 ${varietySel.length} 个品种`, full: varietySel.join("、") }
-      : { text: varietySel[0] ?? "—", full: undefined }
+      ? { text: `共 ${varietySel.length} 个品种`, full: varietySel.map(productNames.of).join("、") }
+      : { text: productNames.of(varietySel[0]) || "—", full: undefined }
   }
 
   /** 全局业务比例（仅勾选类别参与校验）；非法返回 null */
@@ -931,9 +945,9 @@ export function BatchCreateTaskPage({
    * 已选项与禁选项不动， selections 为空（无可选项）时按钮置灰不响应
    */
   function selectAllVarieties() {
-    const keyword = varietySearch.trim().toLowerCase()
+    const keyword = varietySearch.trim()
     const addable = varietyOptions
-      .filter((v) => v.tradeName.toLowerCase().includes(keyword))
+      .filter((v) => productNames.match(v.tradeName, keyword))
       .filter(
         (v) =>
           varietySel.includes(v.tradeName) ||
@@ -1800,7 +1814,7 @@ export function BatchCreateTaskPage({
                 className={`bct-combo-value${varietySel.length ? "" : " ph"}`}
               >
                 {varietySel.length === 1
-                  ? varietySel[0]
+                  ? productNames.of(varietySel[0])
                   : varietySel.length
                     ? `已选择 ${varietySel.length} 个品种`
                     : "请选择推广品种"}
@@ -1832,11 +1846,7 @@ export function BatchCreateTaskPage({
                 </div>
                 <div className="bct-combo-list">
                   {varietyOptions
-                    .filter((v) =>
-                      v.tradeName
-                        .toLowerCase()
-                        .includes(varietySearch.trim().toLowerCase()),
-                    )
+                    .filter((v) => productNames.match(v.tradeName, varietySearch))
                     .map((v) => {
                       const checked = varietySel.includes(v.tradeName)
                       const book = varietyPriceBook(v, priceBooks)
@@ -1862,15 +1872,13 @@ export function BatchCreateTaskPage({
                               changeVarietySel(v.tradeName, e.target.checked)
                             }
                           />
-                          <span className="bct-combo-name">{v.tradeName}</span>
+                          <span className="bct-combo-name">{productNames.of(v.tradeName)}</span>
                           {checked && <span className="picked">已选</span>}
                         </label>
                       )
                     })}
                   {!varietyOptions.some((v) =>
-                    v.tradeName
-                      .toLowerCase()
-                      .includes(varietySearch.trim().toLowerCase()),
+                    productNames.match(v.tradeName, varietySearch),
                   ) && <div className="bct-combo-empty">未找到匹配品种</div>}
                 </div>
                 <div className="bct-combo-foot">
@@ -1894,11 +1902,11 @@ export function BatchCreateTaskPage({
           </div>
           {varietySel.length > 1 && (
             <div className="bct-combo-chips">
-              <span className="bct-combo-chip" title={varietySel[0]}>
-                <span className="txt">{varietySel[0]}</span>
+              <span className="bct-combo-chip" title={productNames.of(varietySel[0])}>
+                <span className="txt">{productNames.of(varietySel[0])}</span>
                 <button
                   type="button"
-                  aria-label={`移除品种 ${varietySel[0]}`}
+                  aria-label={`移除品种 ${productNames.of(varietySel[0])}`}
                   onClick={() => changeVarietySel(varietySel[0], false)}
                 >
                   ×
@@ -1907,7 +1915,7 @@ export function BatchCreateTaskPage({
               <button
                 type="button"
                 className="bct-combo-more"
-                title={varietySel.slice(1).join("、")}
+                title={varietySel.slice(1).map(productNames.of).join("、")}
                 onClick={() => setVarietyOpen(true)}
               >
                 另 {varietySel.length - 1} 个
@@ -2474,7 +2482,7 @@ export function BatchCreateTaskPage({
           <span>已选品种</span>
           <b>{varietySel.length} 个</b>
           {varietySel.length > 0 && (
-            <div className="bct-pop">{varietySel.join("、")}</div>
+            <div className="bct-pop">{varietySel.map(productNames.of).join("、")}</div>
           )}
         </div>
         <div className="bct-has-pop">
@@ -2770,7 +2778,7 @@ export function BatchCreateTaskPage({
                       <>
                         <Tag color="danger" label="创建失败" />
                         <small className="sub" style={{ color: "#BD4545" }}>
-                          {o.error}
+                          {productNames.inText(o.error ?? "")}
                         </small>
                       </>
                     )}

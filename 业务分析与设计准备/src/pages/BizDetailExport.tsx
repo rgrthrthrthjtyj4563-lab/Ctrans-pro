@@ -32,6 +32,8 @@ import { varietyInScope } from '../data/cooperationModel';
 import { demoBizPairs, visitRecords } from '../data/mockData';
 import { NO_BIZ_SCOPE_TITLE, noBizScopeDescription, useServingScope } from '../hooks/useServingBizScope';
 import { NO_REGION_SCOPE_TITLE, NO_REGION_SCOPE_DESCRIPTION, usePharmaRegionScope } from '../hooks/usePharmaRegionScope';
+import { useProductNames } from '../hooks/useProductNames';
+import { ProductText } from '../components/ProductText';
 import {
   ExportReportDrawer,
   ExportTaskStatus,
@@ -427,6 +429,9 @@ export function BizDetailExport({ addToast }: Props) {
   }, [tasks]);
   const taskRegionsOf = useCallback((taskId: string) => taskRegionsById.get(taskId), [taskRegionsById]);
   const regionScope = usePharmaRegionScope({ taskRegionsOf });
+  // 品种名称统一口径：台账筛选、导出条件、预览里的品种显示「完整通用名（商品名）」；
+  // 台账与请求里保存的条件值仍是业务数据里的品种名称（会话范围匹配依赖它）
+  const productNames = useProductNames();
   const [reports, setReports] = useState<ExportReport[]>(INITIAL_REPORTS);
   const [view, setView] = useState<'list' | 'flow'>('list');
   const [step, setStep] = useState<1 | 2 | 3>(1);
@@ -898,7 +903,7 @@ export function BizDetailExport({ addToast }: Props) {
                 id: 'variety',
                 label: '品种',
                 type: 'select',
-                options: listVarietyOptions.map((v) => ({ value: v, label: v })),
+                options: listVarietyOptions.map((v) => ({ value: v, label: productNames.inText(v) || '全部品种' })),
               },
               { id: 'dateFrom', label: '创建时间（起）', type: 'date' },
               { id: 'dateTo', label: '创建时间（止）', type: 'date' },
@@ -1003,9 +1008,9 @@ export function BizDetailExport({ addToast }: Props) {
                                   textOverflow: 'ellipsis',
                                   maxWidth: 200,
                                 }}
-                                title={r.scopeTags.join(' · ')}
+                                title={r.scopeTags.map((t) => productNames.inText(t)).join(' · ')}
                               >
-                                {r.scopeTags.join(' · ')}
+                                {r.scopeTags.map((t) => productNames.inText(t)).join(' · ')}
                               </span>
                             )}
                           </div>
@@ -1021,7 +1026,7 @@ export function BizDetailExport({ addToast }: Props) {
                           )}
                         </td>
                         <td style={TD}>
-                          {r.variety ? <Tag label={r.variety} color="brand" /> : <span style={{ color: '#9CA3AF' }}>全部品种</span>}
+                          {r.variety ? <Tag label={productNames.inText(r.variety)} color="brand" /> : <span style={{ color: '#9CA3AF' }}>全部品种</span>}
                         </td>
                         <td style={{ ...TD, textAlign: 'right', fontWeight: 600, fontFamily: 'var(--font-mono)' }}>
                           {r.records} 笔
@@ -1188,7 +1193,7 @@ export function BizDetailExport({ addToast }: Props) {
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', columnGap: 16, rowGap: 12 }}>
             {[
               { id: 'provider', label: '服务提供方', options: flowProviderOptions, required: true },
-              { id: 'variety', label: '品种', options: flowVarietyOptions, required: true },
+              { id: 'variety', label: '品种', options: flowVarietyOptions, required: true, labelOf: productNames.of },
               { id: 'workGroup', label: '工作组', options: WORK_GROUPS },
               { id: 'specialist', label: '服务专员', options: SPECIALISTS },
               { id: 'perfStatus', label: '绩效状态', options: PERF_STATUS },
@@ -1207,7 +1212,7 @@ export function BizDetailExport({ addToast }: Props) {
                 >
                   {f.options.map((o) => (
                     <option key={o} value={o}>
-                      {o}
+                      {'labelOf' in f && f.labelOf ? f.labelOf(o) : o}
                     </option>
                   ))}
                 </select>
@@ -2140,7 +2145,7 @@ function ReportSheet({
         </div>
         <div>
           <span style={cellLabel}>推广品种</span>
-          <span style={cellValue}>{bill?.variety ?? '—'}</span>
+          <span style={cellValue}><ProductText name={bill?.variety} fallback="—" /></span>
         </div>
         <div>
           <span style={cellLabel}>结算周期</span>

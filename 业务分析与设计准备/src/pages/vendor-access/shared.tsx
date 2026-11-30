@@ -49,10 +49,10 @@ export function KindBadge({ kind }: { kind: AccessItemKind }) {
   );
 }
 
-/** 新增/编辑准入项可选类型（上传类 2 / 填写类 4；核查类为系统内置内容写死，不开放配置） */
+/** 新增/编辑准入项可选类型（《准入管理》4.7 字段表：文件类=仅一份 / 图片类=至少 N 张；
+ *  核查类为系统内置内容写死，不开放配置；填写类为历史能力，不再开放新建） */
 export const ACCESS_KIND_GROUPS: Array<{ title: string; kinds: AccessItemKind[] }> = [
   { title: '上传类', kinds: ['file', 'image'] },
-  { title: '填写类', kinds: ['form-text', 'form-number', 'form-date', 'form-select'] },
 ];
 
 // ─── 项头：编号 + 名称 + 必传星 + 类型徽章 + 来源角标 ──────────────────────────

@@ -8,6 +8,7 @@ import { ChevronDown } from "lucide-react"
 import { Button } from "../../components/Button"
 import { Modal } from "../../components/Modal"
 import { formatCNY, remainingOfTask } from "../../context/TaskDataContext"
+import { useProductNames } from "../../hooks/useProductNames"
 import type { SettlementLine, Task } from "../../types"
 import { SettlementReceipt } from "./TaskDetailSubViews"
 import { inputStyle, td, th } from "./shared"
@@ -181,6 +182,8 @@ export function SettleModal({
 }) {
   const months = task ? settleableMonthsOf(task) : []
   const [month, setMonth] = useState("")
+  // 品种名称统一口径（显示用「完整通用名（商品名）」，数据里的品种键不变）
+  const productNames = useProductNames()
   const [step, setStep] = useState<1 | 2>(1)
   const [qty, setQty] = useState<Record<string, number>>({})
   const [catFilter, setCatFilter] = useState("全部")
@@ -463,7 +466,7 @@ export function SettleModal({
           </select>
         </SettleInfoItem>
         <SettleInfoItem label="服务周期">{monthRangeOf(month)}</SettleInfoItem>
-        <SettleInfoItem label="结算品种">{task.varieties.join("、")}</SettleInfoItem>
+        <SettleInfoItem label="结算品种">{task.varieties.map(productNames.of).join("、")}</SettleInfoItem>
         <SettleInfoItem label="制单时间">{madeAt}</SettleInfoItem>
         <SettleInfoItem label="对账单号">
           <span style={{ fontWeight: 450, color: "#98A2B3" }}>生成后自动带出</span>
@@ -605,7 +608,7 @@ export function SettleModal({
                       <tr
                         key={r.key}
                         className={picked ? "picked" : undefined}
-                        title={`${r.specialist} · ${r.workGroup} · ${r.variety} · ${r.region}`}
+                        title={`${r.specialist} · ${r.workGroup} · ${productNames.of(r.variety)} · ${r.region}`}
                         onClick={() => setQtyOf(r.key, picked ? 0 : r.available, r.available)}
                         style={{ background: picked ? "var(--color-brand-subtle)" : undefined }}
                       >
@@ -857,7 +860,7 @@ export function SettleModal({
                           <td style={smTd}>{r.subCategory}</td>
                           <td style={smTd}>{r.item}</td>
                           <td style={smTd}>{r.specialist}</td>
-                          <td style={smTd}>{r.variety}</td>
+                          <td style={smTd}>{productNames.of(r.variety)}</td>
                           <td
                             style={{
                               ...smTd,

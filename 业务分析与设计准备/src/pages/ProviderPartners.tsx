@@ -22,13 +22,16 @@ import {
   activeAuthSummaryOfRelationship,
   authorizationsOfRelationship,
   businessAuthKindLabel,
+  businessAuthRuntimeStatus,
   businessAuthStatusLabel,
   latestRelationshipsOfProvider,
   subscribeCooperation,
   tenantNameOf,
   type ProviderPharmaRelationship,
 } from '../data/cooperationModel';
-import { seedVarieties } from '../data/mockData';
+import { specLabelOf } from '../domain/productName';
+import type { Variety } from '../types';
+import { useProductNames } from '../hooks/useProductNames';
 import type { ToastMessage } from '../components/Toast';
 import { InfoBanner, tdStyle, thStyle } from './permUi';
 
@@ -37,7 +40,9 @@ interface Props {
 }
 
 interface VarietyMeta {
-  genericName: string
+  /** 品种显示名：完整通用名（商品名） */
+  displayName: string
+  /** 真正的商品名（旧数据混入的「通用名(规格)」不算）；无商品名为 — */
   tradeName: string
   approvalNo: string
   applicableDept: string
@@ -47,25 +52,33 @@ interface VarietyMeta {
   holder: string
 }
 
-/** 品种授权行 → 主数据字段（按通用名匹配；未建档品种给出占位） */
-function varietyMeta(varietyName: string): VarietyMeta {
-  const hit = seedVarieties.find(v => v.genericName === varietyName)
+function specMeta(productName: string, brand: string, spec: Variety): VarietyMeta {
   return {
-    genericName: hit?.genericName ?? varietyName,
-    tradeName: hit?.tradeName ?? '—',
-    approvalNo: hit?.approvalNo ?? '—',
+    displayName: productName,
+    // 商品名取品种级登记（确认归属组统一一个商品名）；无商品名为 —
+    tradeName: brand || '—',
+    approvalNo: spec.approvalNo || '—',
     // 适用科室为正式展示名称；历史「通用科室」字段仅做兼容映射
-    applicableDept: hit?.applicableDept ?? '—',
-    packSpec: hit ? `${hit.spec} · ${hit.package}` : '—',
-    unit: hit?.unit ?? '—',
-    dosageForm: hit?.dosageForm ?? '—',
-    holder: hit?.holder ?? '—',
+    applicableDept: spec.applicableDept || '—',
+    packSpec: specLabelOf(spec) || '—',
+    unit: spec.unit || '—',
+    dosageForm: spec.dosageForm || '—',
+    holder: spec.holder || '—',
+  }
+}
+
+/** 品种档案未收录的历史登记名称：只能按原文本显示，占位并注明 */
+function unknownMeta(name: string): VarietyMeta {
+  return {
+    displayName: name, tradeName: '—', approvalNo: '—', applicableDept: '—',
+    packSpec: '—', unit: '—', dosageForm: '—', holder: '—',
   }
 }
 
 export function ProviderPartners({ addToast }: Props) {
   void addToast;
   const store = usePermission();
+  const names = useProductNames();
   const { principal, users, assignments, roles } = store;
   const providerTenantId = principal.realm === 'TENANT' ? principal.tenantId : '';
   const providerName = principal.realm === 'TENANT' ? principal.tenantName : '';
@@ -123,10 +136,12 @@ export function ProviderPartners({ addToast }: Props) {
                       </td>
                       <td style={{ ...tdStyle, fontFamily: "'JetBrains Mono', monospace" }}>{rel.effectiveFrom}</td>
                       <td style={tdStyle}>
-                        {sum.varieties.length === 0 ? (
+                        {rel.status === 'terminated' ? (
+                          <span style={{ color: '#9CA3AF' }}>—</span>
+                        ) : sum.varieties.length === 0 ? (
                           <span style={{ color: '#C77A16' }}>无有效品种授权</span>
                         ) : (
-                          <span style={{ color: '#248A5A' }}>{sum.varieties.join('、')}</span>
+                          <span style={{ color: '#248A5A' }}>{sum.varieties.map(names.of).join('、')}</span>
                         )}
                       </td>
                       <td style={{ ...tdStyle, color: '#667085' }}>{rel.lastUsedAt ?? '—'}</td>
@@ -168,6 +183,13 @@ function PharmaAuthDetail({
   const varietyAuths = auths.filter(a => a.kind === 'variety');
   const otherAuths = auths.filter(a => a.kind !== 'variety');
   const pharmaName = tenantNameOf(rel.pharmaTenantId);
+  const names = useProductNames();
+
+  /** 授权品种行 → 品规明细行：名称唯一对应到品种时按其已确认归属的规格逐行列出（批准文号可核对）；对不上的按原文本占位 */
+  const metaRowsOf = (name: string): VarietyMeta[] => {
+    const hit = names.resolve(name);
+    return hit.status === 'unique' ? hit.product.specs.map((spec) => specMeta(hit.product.displayName, hit.product.tradeName, spec)) : [unknownMeta(name)];
+  };
 
   /** 内部使用范围：本服务商名下被授予该药厂的成员授权（只读；配置在「角色与数据范围」） */
   const internalUses = assignments.filter(
@@ -218,24 +240,25 @@ function PharmaAuthDetail({
                 <table style={{ width: '100%', borderCollapse: 'collapse', minWidth: 800 }}>
                   <thead>
                     <tr>
-                      {['通用名 / 商品名', '批准文号', '适用科室', '剂型', '包装规格', '单位', '上市许可持有人', '授权区域（派生·只读）', '授权状态', '撤销/失效原因'].map(h => (
+                      {['品种', '商品名', '批准文号', '适用科室', '剂型', '包装规格', '单位', '上市许可持有人', '授权区域（派生·只读）', '授权状态', '撤销/失效原因'].map(h => (
                         <th key={h} style={{ ...thStyle, whiteSpace: 'nowrap' }}>{h}</th>
                       ))}
                     </tr>
                   </thead>
                   <tbody>
-                    {varietyAuths.flatMap(auth =>
-                      auth.items.map((name, i) => {
-                        const meta = varietyMeta(name);
+                    {varietyAuths.flatMap(auth => {
+                      const rt = businessAuthRuntimeStatus(auth);
+                      return auth.items.flatMap((name, i) =>
+                        metaRowsOf(name).map((meta, j) => {
                         const regions = auth.lineRegions && auth.lineRegions.length > 0
                           ? auth.lineRegions
                           : activeAuthSummaryOfRelationship(rel.id).regions;
                         return (
-                          <tr key={`${auth.id}-${i}`}>
+                          <tr key={`${auth.id}-${i}-${j}`}>
                             <td style={tdStyle}>
-                              <div style={{ fontWeight: 600 }}>{meta.genericName}</div>
-                              <div style={{ fontSize: 'var(--fs-12)', color: '#9CA3AF', marginTop: 1 }}>{meta.tradeName}</div>
+                              <div style={{ fontWeight: 600 }}>{meta.displayName}</div>
                             </td>
+                            <td style={{ ...tdStyle, color: '#9CA3AF' }}>{meta.tradeName}</td>
                             <td style={{ ...tdStyle, fontFamily: "'JetBrains Mono', monospace", fontSize: 'var(--fs-12)' }}>{meta.approvalNo}</td>
                             <td style={tdStyle}>{meta.applicableDept}</td>
                             <td style={tdStyle}>{meta.dosageForm}</td>
@@ -243,18 +266,20 @@ function PharmaAuthDetail({
                             <td style={tdStyle}>{meta.unit}</td>
                             <td style={{ ...tdStyle, fontSize: 'var(--fs-12)' }}>{meta.holder}</td>
                             <td style={{ ...tdStyle, fontSize: 'var(--fs-12)' }}>{regions.length > 0 ? regions.join('、') : '—'}</td>
-                            <td style={tdStyle}><StatusTag status={businessAuthStatusLabel(auth.status)} size="sm" /></td>
-                            <td style={{ ...tdStyle, fontSize: 'var(--fs-12)', color: auth.status === 'active' ? '#9CA3AF' : '#C73A3A', maxWidth: 220 }}>
-                              {auth.status === 'active'
+                            <td style={tdStyle}><StatusTag status={businessAuthStatusLabel(rt)} size="sm" /></td>
+                            <td style={{ ...tdStyle, fontSize: 'var(--fs-12)', color: rt === 'active' || rt === 'pending' ? '#9CA3AF' : '#C73A3A', maxWidth: 220 }}>
+                              {rt === 'active' || rt === 'pending'
                                 ? '—'
-                                : auth.revokedAt
+                                : rt === 'revoked' && auth.revokedAt
                                   ? `${auth.revokedBy ?? '药厂'} 于 ${auth.revokedAt}${auth.reason ? `：${auth.reason}` : ''}`
-                                  : auth.reason || '已失效'}
+                                  : rt === 'expired' && auth.effectiveTo
+                                    ? `已过有效期（${auth.effectiveTo}）`
+                                    : auth.reason || '已失效'}
                             </td>
                           </tr>
                         );
-                      }),
-                    )}
+                      }));
+                    })}
                   </tbody>
                 </table>
               </div>
@@ -262,7 +287,7 @@ function PharmaAuthDetail({
           )}
           {otherAuths.length > 0 && (
             <div style={{ marginTop: 8, fontSize: 'var(--fs-12)', color: '#667085' }}>
-              其他资格：{otherAuths.map(a => `${businessAuthKindLabel(a.kind)}（${a.items.join('、')}）· ${businessAuthStatusLabel(a.status)}`).join('；')}
+              其他资格：{otherAuths.map(a => `${businessAuthKindLabel(a.kind)}（${a.items.join('、')}）· ${businessAuthStatusLabel(businessAuthRuntimeStatus(a))}`).join('；')}
             </div>
           )}
         </section>
@@ -293,7 +318,7 @@ function PharmaAuthDetail({
                           <div style={{ fontSize: 'var(--fs-12)', color: '#9CA3AF' }}>{user?.account}</div>
                         </td>
                         <td style={tdStyle}>{roleName}</td>
-                        <td style={{ ...tdStyle, fontSize: 'var(--fs-12)' }}>{scoped.length > 0 ? scoped.join('、') : '—'}</td>
+                        <td style={{ ...tdStyle, fontSize: 'var(--fs-12)' }}>{scoped.length > 0 ? scoped.map(names.of).join('、') : '—'}</td>
                         <td style={tdStyle}><StatusTag status={a.status === 'active' ? '生效' : a.status === 'revoked' ? '已回收' : a.status === 'expired' ? '已过期' : '待复核'} size="sm" /></td>
                       </tr>
                     );

@@ -16,6 +16,7 @@ import {
   useTaskData,
 } from '../context/TaskDataContext';
 import { providers } from '../data/mockData';
+import { useProductNames, varietyNameOptions } from '../hooks/useProductNames';
 import type { BudgetPlan, NavigateFn, Role } from '../types';
 import type { ToastMessage } from '../components/Toast';
 
@@ -59,14 +60,17 @@ function StatCard({ label, value, tone, hint }: { label: string; value: string; 
 }
 
 function ChipSelect({
-  options, value, onChange, placeholder, disabled,
+  options, value, onChange, placeholder, disabled, labelOf,
 }: {
   options: string[];
   value: string[];
   onChange: (v: string[]) => void;
   placeholder?: string;
   disabled?: boolean;
+  /** 选项文字（品种统一显示名）；值仍是 options 里的名称 */
+  labelOf?: (v: string) => string;
 }) {
+  const text = (v: string) => labelOf?.(v) ?? v;
   return (
     <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
       {options.length === 0 ? (
@@ -78,6 +82,7 @@ function ChipSelect({
             key={opt}
             type="button"
             disabled={disabled}
+            title={opt === text(opt) ? undefined : opt}
             onClick={() => onChange(on ? value.filter((x) => x !== opt) : [...value, opt])}
             style={{
               padding: '4px 10px', borderRadius: 16, fontSize: 'var(--fs-12)',
@@ -88,7 +93,7 @@ function ChipSelect({
               opacity: disabled ? 0.6 : 1,
             }}
           >
-            {opt}
+            {text(opt)}
           </button>
         );
       })}
@@ -98,6 +103,8 @@ function ChipSelect({
 
 export function BudgetPlanPage({ addToast, currentRole, navigate }: Props) {
   const { budgetPlans, varieties, tasks, createBudgetPlan, updateBudgetPlan, varietiesOf, regionsOf } = useTaskData();
+  // 品种名称统一口径：显示用「完整通用名（商品名）」；预算行的品种键仍是既有名称，不改存储
+  const names = useProductNames();
   // 按角色页面权限判定（不再用旧角色名称字符串）
   const { can } = usePermission();
   const canWrite = can('budget-plan', 'edit');
@@ -163,7 +170,7 @@ export function BudgetPlanPage({ addToast, currentRole, navigate }: Props) {
       yearAmount: Number(fYearAmount),
       months: fMonths.some((m) => m > 0) ? [...fMonths] : undefined,
     });
-    if (!result.ok) { setFormError(result.error || '保存失败'); return; }
+    if (!result.ok) { setFormError(names.inText(result.error || '保存失败')); return; }
     addToast({ type: 'success', title: '预算行已创建', description: `${fYear} · ${fProvider}` });
     setCreateOpen(false);
   }
@@ -171,11 +178,11 @@ export function BudgetPlanPage({ addToast, currentRole, navigate }: Props) {
   function submitEdit() {
     if (!editRow) return;
     const result = updateBudgetPlan(editRow.id, { yearAmount: eYearAmount, months: [...eMonths] });
-    if (!result.ok) { setFormError(result.error || '保存失败'); return; }
+    if (!result.ok) { setFormError(names.inText(result.error || '保存失败')); return; }
     addToast({
       type: result.warning ? 'warning' : 'success',
       title: '预算已更新',
-      description: result.warning || `${editRow.year} · ${editRow.provider}`,
+      description: names.inText(result.warning || `${editRow.year} · ${editRow.provider}`),
     });
     setEditRow(null);
   }
@@ -199,7 +206,7 @@ export function BudgetPlanPage({ addToast, currentRole, navigate }: Props) {
           fields={[
             { id: 'year', label: '年度', type: 'select', options: [{ value: '2026', label: '2026' }, { value: '2027', label: '2027' }] },
             { id: 'provider', label: '服务商', type: 'select', options: providers.map((p) => ({ value: p, label: p })) },
-            { id: 'variety', label: '品种', type: 'select', options: varieties.map((v) => ({ value: v.tradeName, label: v.tradeName })) },
+            { id: 'variety', label: '品种', type: 'select', options: varietyNameOptions(varieties, names) },
             { id: 'region', label: '地区', type: 'select', options: regionOptions },
           ]}
           values={filters}
@@ -237,7 +244,7 @@ export function BudgetPlanPage({ addToast, currentRole, navigate }: Props) {
                 return (
                   <tr key={p.id}>
                     <td style={tdText}>{p.year}</td>
-                    <td style={tdText}>{formatCoverage(p.varieties)}</td>
+                    <td style={tdText}>{formatCoverage(p.varieties.map(names.of))}</td>
                     <td style={tdText}>{formatCoverage(p.regions)}</td>
                     <td style={tdText}>{p.provider}</td>
                     <td style={td}>{formatCNY(p.yearAmount)}</td>
@@ -300,6 +307,7 @@ export function BudgetPlanPage({ addToast, currentRole, navigate }: Props) {
             <div style={{ fontSize: 'var(--fs-12)', color: '#667085', marginBottom: 6 }}>覆盖品种（多选，须在该服务商授权范围内）</div>
             <ChipSelect
               options={createVarietyOpts}
+              labelOf={names.of}
               value={fVarieties}
               onChange={setFVarieties}
               placeholder={fProvider ? '该服务商暂无授权品种' : '请先选择服务商'}
@@ -374,7 +382,7 @@ export function BudgetPlanPage({ addToast, currentRole, navigate }: Props) {
           </div>
         )}
         <div style={{ fontSize: 'var(--fs-12)', color: '#667085', marginBottom: 12 }}>
-          覆盖品种：{formatCoverage(editRow?.varieties ?? [])}　覆盖地区：{formatCoverage(editRow?.regions ?? [])}
+          覆盖品种：{formatCoverage((editRow?.varieties ?? []).map(names.of))}　覆盖地区：{formatCoverage(editRow?.regions ?? [])}
         </div>
         <label style={{ display: 'block', marginBottom: 14, maxWidth: 280 }}>
           <div style={{ fontSize: 'var(--fs-12)', color: '#667085', marginBottom: 6 }}>年度预算（￥）</div>

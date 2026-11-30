@@ -2442,6 +2442,13 @@
   color: var(--brand);
 }
 
+/* 待核对的旧名称绑定 / 档案缺失：文字 + 样式双重提示，不只靠颜色 */
+.pt-v2-root .prod-tag.legacy {
+  background: var(--danger-soft);
+  border-color: var(--warn-line);
+  color: var(--warn);
+}
+
 .pt-v2-root .pl-modal-root {
   display: grid;
   gap: 18px;

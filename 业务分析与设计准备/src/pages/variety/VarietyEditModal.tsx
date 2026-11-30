@@ -19,15 +19,15 @@ interface Props {
   pharmaName: string;
   onClose: () => void;
   onSubmit: (form: Omit<Variety, 'id'>) => { ok: boolean; message?: string };
-  /** 联查到的记录批准文号与当前品种不同：按「另一实际品种」跳转新建并预填 */
-  onCreateFromRecord: (record: NmpaDrugRecord) => void;
+  /** 联查到的记录批准文号与当前品种不同：跳转新建品种档案（不携带记录，由用户重新录入） */
+  onCreateNew: () => void;
 }
 
 /**
  * 编辑品种弹窗（居中）。
- * 药监局核对链路：联查 → 单条直接核对 / 多条单选 → 字段差异逐项或全部采用 → 批准文号不同则跳转新建预填。
+ * 药监局核对链路：联查 → 单条直接核对 / 多条单选 → 字段差异逐项或全部采用 → 批准文号不同则跳转新建。
  */
-export function VarietyEditModal({ editing, varieties, pharmaName, onClose, onSubmit, onCreateFromRecord }: Props) {
+export function VarietyEditModal({ editing, varieties, pharmaName, onClose, onSubmit, onCreateNew }: Props) {
   const [form, setForm] = useState<VarietyForm>(() => ({ ...editing }));
   const [error, setError] = useState('');
   const [queryStatus, setQueryStatus] = useState<NmpaQueryStatus>('idle');
@@ -110,7 +110,7 @@ export function VarietyEditModal({ editing, varieties, pharmaName, onClose, onSu
     const existingSkuKeys = buildExistingIndexes(varieties, editing.id).skuKeys;
     const issue = validateVarietyForm(form, existingSkuKeys);
     if (issue) { setError(issue.message); return; }
-    // 商品名缺省时以通用名作展示名；持有人=当前登录药厂；最小制剂单位沿用原值（界面不再采集）
+    // 持有人=当前登录药厂；最小制剂单位沿用原值（界面不再采集）
     const result = onSubmit({ ...buildVarietyPayload(form, pharmaName), unit: editing.unit });
     if (!result.ok) setError(result.message ?? '保存失败');
   }
@@ -187,7 +187,7 @@ export function VarietyEditModal({ editing, varieties, pharmaName, onClose, onSu
             <div className="vm-nmpa-mismatch-title">所选记录的批准文号与当前品种不同</div>
             <p className="vm-nmpa-mismatch-desc">可能是另一项实际品种。请新建品种档案，或重新选择查询记录。当前品种：<span className="vm-mono">{form.approvalNo || '—'}</span>　·　所选记录：<span className="vm-mono">{reviewRecord.approvalNo}</span></p>
             <div className="vm-nmpa-mismatch-actions">
-              <Button size="sm" variant="primary" onClick={() => onCreateFromRecord(reviewRecord)}>新建品种</Button>
+              <Button size="sm" variant="primary" onClick={onCreateNew}>新建品种</Button>
               <Button size="sm" variant="outline" onClick={() => { setReviewRecord(null); setReviewRows([]); }}>返回选择</Button>
             </div>
           </div>

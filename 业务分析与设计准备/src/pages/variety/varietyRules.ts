@@ -1,10 +1,9 @@
-import type { NmpaDrugRecord } from '../../data/nmpaDrugRegistry';
 import type { Variety } from '../../types';
 
 /** 品种档案表单（与 TaskDataContext 的 Omit<Variety, 'id'> 同构，不改 types.ts） */
 export type VarietyForm = Omit<Variety, 'id'>;
 export type VarietyFieldKey = 'approvalNo' | 'genericName' | 'tradeName' | 'dosageForm' | 'spec' | 'package' | 'manufacturer';
-export type DraftSource = 'nmpa' | 'import' | 'manual';
+export type DraftSource = 'import' | 'manual';
 /** 与 components/StatusTag 的 Tag color 对齐 */
 export type Tone = 'default' | 'brand' | 'info' | 'success' | 'warning' | 'danger';
 
@@ -14,14 +13,14 @@ export interface VarietyFieldDef { key: VarietyFieldKey; label: string; placehol
 export const VARIETY_FIELDS: readonly VarietyFieldDef[] = [
   { key: 'approvalNo', label: '批准文号', placeholder: '如：国药准字H20051408', required: true },
   { key: 'genericName', label: '通用名', placeholder: '如：阿托伐他汀钙片', required: true },
-  { key: 'tradeName', label: '商品名', placeholder: '如：力普妥', required: false },
+  { key: 'tradeName', label: '商品名', placeholder: '如：力普妥', required: true },
   { key: 'dosageForm', label: '剂型', placeholder: '如：片剂', required: true },
   { key: 'spec', label: '规格', placeholder: '如：10mg', required: true },
   { key: 'package', label: '包装', placeholder: '如：7片/盒', required: true },
   { key: 'manufacturer', label: '生产企业', placeholder: '填写实际生产企业', required: false },
 ];
 
-/** 判重只看这三个字段：系统品种、药监局记录、清单草稿、导入行共用同一口径 */
+/** 判重只看这三个字段：系统品种、清单草稿、导入行共用同一口径 */
 export type SkuFields = Pick<VarietyForm, 'approvalNo' | 'spec' | 'package'>;
 
 export function normKeyPart(value: unknown): string {
@@ -63,16 +62,6 @@ export function emptyVarietyForm(): VarietyForm {
   };
 }
 
-/** 联查可回填的字段：药监局记录里非空才覆盖，空值保持表单现状由用户补充 */
-export function recordFormPatch(record: NmpaDrugRecord): Partial<VarietyForm> {
-  const patch: Partial<VarietyForm> = {};
-  for (const { key } of VARIETY_FIELDS) {
-    const value = String(record[key] ?? '').trim();
-    if (value) patch[key] = value;
-  }
-  return patch;
-}
-
 export function missingVarietyFields(form: VarietyForm): VarietyFieldDef[] {
   return VARIETY_FIELDS.filter(({ key, required }) => required && !String(form[key] ?? '').trim());
 }
@@ -82,10 +71,6 @@ export function missingVarietyFields(form: VarietyForm): VarietyFieldDef[] {
 export interface DraftItem {
   id: number;
   source: DraftSource;
-  /** 来源药监局记录 id（联查带入时有值，用于结果表「已加入」回显） */
-  sourceId: string | null;
-  /** 由药监局同步带入的字段，用于「药监局同步」标记 */
-  syncedKeys: ReadonlySet<string>;
   expanded: boolean;
   form: VarietyForm;
 }
@@ -184,20 +169,6 @@ export function analyzeDrafts(drafts: readonly DraftItem[], existing: ExistingIn
   return { list, summary };
 }
 
-/* ───────────────────────── 药监局联查结果表 ───────────────────────── */
-
-export type LookupRowState = 'available' | 'staged' | 'existing';
-
-/** 联查结果行：已在系统的禁用并标注；已加入清单的回显「已加入」；其余可勾选 */
-export function lookupRowState(record: NmpaDrugRecord, existing: ExistingIndexes, drafts: readonly DraftItem[]): { state: LookupRowState; hasOtherVariant: boolean } {
-  const skuKey = varietySkuKey(record);
-  if (skuKey && existing.skuKeys.has(skuKey)) return { state: 'existing', hasOtherVariant: false };
-  const staged = drafts.some((draft) => draft.sourceId === record.id || (Boolean(skuKey) && varietySkuKey(draft.form) === skuKey));
-  if (staged) return { state: 'staged', hasOtherVariant: false };
-  const approvalNo = normKeyPart(record.approvalNo);
-  return { state: 'available', hasOtherVariant: Boolean(approvalNo && existing.approvalNos.has(approvalNo)) };
-}
-
 /* ───────────────────────── 表格导入预检 ───────────────────────── */
 
 export interface ImportRow { rowId: number; lineNo: number; form: VarietyForm; }
@@ -249,14 +220,14 @@ export function validateVarietyForm(form: VarietyForm, existingSkuKeys: Readonly
   return null;
 }
 
-/** 现有主数据模型要求商品名非空：缺省时以通用名作展示名；持有人固定写入当前登录药厂 */
+/** 组装建档载荷：商品名为必填、原样去空格提交（不做通用名兜底）；持有人固定写入当前登录药厂 */
 export function buildVarietyPayload(form: VarietyForm, holder: string): VarietyForm {
   const genericName = form.genericName.trim();
   return {
     ...form,
     genericName,
     approvalNo: form.approvalNo.trim(),
-    tradeName: form.tradeName.trim() || genericName,
+    tradeName: form.tradeName.trim(),
     dosageForm: form.dosageForm.trim(),
     spec: form.spec.trim(),
     package: form.package.trim(),
@@ -267,7 +238,7 @@ export function buildVarietyPayload(form: VarietyForm, holder: string): VarietyF
 
 /* ───────────────────────── 表格导入：模板 / 解析 / 示例包 ───────────────────────── */
 
-export const IMPORT_TEMPLATE_HEADERS: readonly string[] = ['批准文号*', '通用名*', '商品名', '剂型*', '规格*', '包装*', '生产企业'];
+export const IMPORT_TEMPLATE_HEADERS: readonly string[] = ['批准文号*', '通用名*', '商品名*', '剂型*', '规格*', '包装*', '生产企业'];
 export const IMPORT_TEMPLATE_FILE_NAME = '品种建档导入模板.csv';
 /** 导入表前 6 列（批准文号、通用名、商品名、剂型、规格、包装）；生产企业示例里不写死，随当前登录药厂 */
 type ImportRowValues = readonly [string, string, string, string, string, string];

@@ -24,6 +24,7 @@ import {
   useTaskData,
 } from '../context/TaskDataContext';
 import { providers } from '../data/mockData';
+import { useProductNames, varietyNameOptions } from '../hooks/useProductNames';
 import { TaskDetailModal, type DetailTab } from './TaskExecution';
 import type { BudgetPlan, NavFocus, NavigateFn, Role, SettlementBill, SettlementLine, Task, VarietyProviderAuth } from '../types';
 
@@ -123,6 +124,8 @@ function StatCard({ label, value, tone, hint }: { label: string; value: string; 
 export function BudgetAnalysis({ navigate, focus }: Props) {
   const { tasks, budgetPlans, varieties, auths } = useTaskData();
   const { principal } = usePermission();
+  // 品种名称统一口径：显示用「完整通用名（商品名）」；明细 / 筛选的品种键仍是既有名称，不改归集
+  const names = useProductNames();
   // 统一会话口径（P0-E）：服务商 = 当前服务商 + 当前服务药厂 + 已授权品种 + 派生区域；
   // 药厂 = 本厂任务与本厂有生效合作的服务商；范围失效默认拒绝
   const { denied, scope, isProviderSession, isPharmaSession, matchesProviderRow, matchesPharmaRow } = useServingScope();
@@ -165,14 +168,18 @@ export function BudgetAnalysis({ navigate, focus }: Props) {
   }, [isProviderSession, isPharmaSession, principal, matchesProviderRow]);
   const sessionVarieties = useMemo(() => {
     if (isProviderSession && scope) {
-      return varieties.filter((v) => v.holder === scope.pharmaName && scope.varietyNames.some((n) => v.genericName === n || v.tradeName === n || v.tradeName.startsWith(n)));
+      // 授权品种名 → 品种：唯一命中才算（不再用名称前缀匹配，同名品种不自动归入）
+      return varieties.filter((v) => v.holder === scope.pharmaName && scope.varietyNames.some((n) => {
+        const hit = names.resolve(n);
+        return hit.status === 'unique' && hit.product.specIds.includes(v.id);
+      }));
     }
     if (isPharmaSession && principal.realm === 'TENANT') {
       return varieties.filter((v) => v.holder === principal.tenantName);
     }
     return varieties;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [varieties, isProviderSession, isPharmaSession, principal, scope]);
+  }, [varieties, isProviderSession, isPharmaSession, principal, scope, names]);
 
   const initialFilters: Record<string, string> = boundPlan
     ? { month: String(CURRENT_MONTH) }
@@ -387,7 +394,7 @@ export function BudgetAnalysis({ navigate, focus }: Props) {
             background: 'var(--color-brand-subtle)', border: '1px solid #B7DED6', borderRadius: 8, color: 'var(--color-brand)',
           }}>
             <span style={{ fontWeight: 600 }}>预算行口径：</span>
-            <span>{boundPlan.year} 年 · {boundPlan.provider} · 品种 {formatCoverage(boundPlan.varieties)} · 地区 {formatCoverage(boundPlan.regions)}</span>
+            <span>{boundPlan.year} 年 · {boundPlan.provider} · 品种 {formatCoverage(boundPlan.varieties.map(names.of))} · 地区 {formatCoverage(boundPlan.regions)}</span>
           </div>
         )}
 
@@ -398,7 +405,7 @@ export function BudgetAnalysis({ navigate, focus }: Props) {
             { id: 'year', label: '年度', type: 'select', options: [{ value: '2026', label: '2026' }, { value: '2027', label: '2027' }] },
             { id: 'month', label: '月份', type: 'select', options: [{ value: '', label: '全部月份' }, ...MONTH_OPTIONS] },
             { id: 'provider', label: '服务提供商', type: 'select', options: sessionProviders.map((p) => ({ value: p, label: p })) },
-            { id: 'variety', label: '品种', type: 'select', options: sessionVarieties.map((v) => ({ value: v.tradeName, label: v.tradeName })) },
+            { id: 'variety', label: '品种', type: 'select', options: varietyNameOptions(sessionVarieties, names) },
             { id: 'region', label: '区域', type: 'select', options: [{ value: '', label: '全部区域' }, ...REGION_OPTIONS] },
           ]}
           values={filters}
@@ -479,7 +486,7 @@ export function BudgetAnalysis({ navigate, focus }: Props) {
                 return (
                   <tr key={`${r.provider}|${r.variety}|${r.region}`}>
                     <td style={tdText}>{r.provider}</td>
-                    <td style={tdText}>{r.variety}</td>
+                    <td style={tdText}>{names.of(r.variety)}</td>
                     <td style={tdText}>{r.region}</td>
                     <td style={{ ...td, color: r.budget === 0 ? '#9CA3AF' : undefined }}>{r.budget === 0 ? '无预算' : formatCNY(r.budget)}</td>
                     <td style={td}>
@@ -514,7 +521,7 @@ export function BudgetAnalysis({ navigate, focus }: Props) {
       <Modal
         open={!!billDrill}
         title={billDrill
-          ? `实际结算明细 · ${billDrill.provider} · ${billDrill.variety} · ${billDrill.region}${billDrill.month ? ` · ${billDrill.month}月` : ''}`
+          ? `实际结算明细 · ${billDrill.provider} · ${names.of(billDrill.variety)} · ${billDrill.region}${billDrill.month ? ` · ${billDrill.month}月` : ''}`
           : ''}
         onClose={closeBillDrill}
         width={980}
@@ -577,7 +584,7 @@ export function BudgetAnalysis({ navigate, focus }: Props) {
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '10px 16px', marginBottom: 16 }}>
               {[
                 ['合同编号', billDetail.bill.contractNo],
-                ['服务品种', [...new Set(billDetail.bill.lines.map((l) => l.variety))].join('、')],
+                ['服务品种', names.ofMany(billDetail.bill.lines.map((l) => l.variety)).join('、')],
                 ['服务时间', billDetail.bill.servicePeriod],
                 ['制单日', billDetail.bill.madeAt],
                 ['服务提供方', billDetail.bill.provider],
@@ -600,7 +607,7 @@ export function BudgetAnalysis({ navigate, focus }: Props) {
                 {billDetail.bill.lines.map((l, i) => (
                   <tr key={l.id}>
                     <td style={tdText}>{i + 1}</td>
-                    <td style={tdText}>{l.variety}</td>
+                    <td style={tdText}>{names.of(l.variety)}</td>
                     <td style={tdText}>{l.region}</td>
                     <td style={tdText}>{l.serviceType}</td>
                     <td style={tdText}>{l.serviceItem}</td>

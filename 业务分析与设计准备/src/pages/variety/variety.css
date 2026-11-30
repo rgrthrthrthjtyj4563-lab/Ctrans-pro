@@ -48,7 +48,6 @@
 
 .vm-link { padding: 0; border: none; background: transparent; color: var(--color-brand); font-family: inherit; font-size: var(--fs-12); font-weight: 550; cursor: pointer; white-space: nowrap; }
 .vm-link:hover { text-decoration: underline; }
-.vm-link.vm-link-secondary { color: var(--color-text-2); }
 .vm-link.vm-link-danger { color: var(--color-danger-fg); }
 
 /* 项目 Button 没有「品牌淡底」变体：仅在 vm- 作用域内补这一种（手工新增、全合规示例包等次主操作） */
@@ -161,62 +160,15 @@
 .vm-step { background: var(--color-surface); border: 1px solid var(--color-border); border-radius: var(--radius-lg); overflow: hidden; }
 .vm-step-header { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 14px 20px; border-bottom: 1px solid #F1F3F5; flex-wrap: wrap; }
 .vm-step-title-group { display: flex; align-items: center; gap: 10px; min-width: 0; flex-wrap: wrap; }
-.vm-step-badge {
-  width: 22px; height: 22px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center;
-  background: var(--color-brand); color: var(--color-brand-on); font-size: 12px; font-weight: 600; flex: 0 0 auto;
-}
 .vm-step-title { margin: 0; font-size: 15px; font-weight: 600; color: var(--color-text-1); line-height: 1.4; }
-.vm-step-subtitle { font-size: var(--fs-12); color: var(--color-text-2); }
 .vm-step-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .vm-step-body { padding: 16px 20px 18px; }
 
-/* 步骤一：药监局联查 */
-.vm-lookup-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; gap: 12px; align-items: end; }
-.vm-lookup-actions { display: flex; align-items: center; gap: 8px; }
-.vm-lookup-meta { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 10px; flex-wrap: wrap; }
-.vm-lookup-status { display: inline-flex; align-items: center; gap: 6px; font-size: var(--fs-12); color: var(--color-text-2); }
-.vm-lookup-status.vm-is-error { color: var(--color-danger-fg); }
-.vm-lookup-examples { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; font-size: var(--fs-12); color: var(--color-text-3); }
-.vm-example-chip {
-  padding: 2px 8px; border-radius: var(--radius-sm); border: 1px solid var(--color-border);
-  background: var(--color-table-stripe); color: var(--color-text-2); font-family: inherit; font-size: var(--fs-12); cursor: pointer;
-  transition: border-color 150ms ease, color 150ms ease, background-color 150ms ease;
-}
-.vm-example-chip:hover { border-color: var(--color-brand); color: var(--color-brand); background: var(--color-brand-subtle); }
-
-.vm-lookup-results { margin-top: 14px; border: 1px solid var(--color-border); border-radius: 7px; overflow: hidden; background: var(--color-surface); }
-.vm-lookup-results-bar {
-  display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 9px 14px;
-  background: var(--color-table-stripe); border-bottom: 1px solid var(--color-border); flex-wrap: wrap;
-}
-.vm-lookup-results-count { font-size: var(--fs-12); font-weight: 600; color: var(--color-text-1); }
-.vm-lookup-results-count small { font-weight: 400; color: var(--color-text-2); margin-left: 6px; font-size: var(--fs-12); }
-.vm-lookup-results-actions { display: flex; align-items: center; gap: 10px; }
+/* 弹窗共用：核对提示与表格勾选列 */
 .vm-pick-hint { color: var(--color-text-3); font-size: var(--fs-12); white-space: nowrap; }
-.vm-lookup-table-scroll { overflow-x: auto; }
-.vm-lookup-table { width: 100%; border-collapse: collapse; min-width: 780px; }
-.vm-lookup-table th {
-  padding: 8px 12px; text-align: left; font-size: var(--fs-12); font-weight: 600; color: var(--color-text-2);
-  background: #FAFBFC; border-bottom: 1px solid var(--color-border); white-space: nowrap;
-}
-.vm-lookup-table td { padding: 10px 12px; font-size: var(--fs-13); color: var(--color-text-1); border-bottom: 1px solid #F1F3F5; vertical-align: middle; }
-.vm-lookup-table tbody tr:last-child td { border-bottom: none; }
-.vm-lookup-table tbody tr { transition: background-color 120ms ease; }
-.vm-lookup-table tbody tr:hover:not(.vm-row-disabled) { background: #FAFCFB; }
-.vm-lookup-table tbody tr.vm-row-checked { background: var(--color-brand-subtle); }
-.vm-lookup-table tbody tr.vm-row-disabled { background: #FAFAFA; color: var(--color-text-3); }
-.vm-lookup-name { font-weight: 600; color: var(--color-text-1); }
-.vm-row-disabled .vm-lookup-name { color: var(--color-text-2); }
-.vm-lookup-sub { margin-top: 2px; font-size: var(--fs-12); color: var(--color-text-2); }
-.vm-lookup-variant-hint { margin-top: 2px; font-size: 11px; color: var(--color-info-fg); }
 .vm-cell-check { text-align: center !important; width: 40px; }
-.vm-cell-end { text-align: right !important; white-space: nowrap !important; }
-.vm-lookup-empty { padding: 24px 16px; text-align: center; background: #FAFBFC; }
-.vm-lookup-empty-title { font-size: var(--fs-13); font-weight: 600; color: var(--color-text-1); }
-.vm-lookup-empty-desc { margin: 4px 0 12px; font-size: var(--fs-12); color: var(--color-text-2); }
-.vm-lookup-empty-actions { display: flex; justify-content: center; gap: 8px; flex-wrap: wrap; }
 
-/* 步骤二：待建档品种清单 */
+/* 待建档品种清单 */
 .vm-draft-empty {
   display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 36px 20px;
   border: 1px dashed var(--color-border-strong); border-radius: var(--radius-lg); background: #FAFBFC; text-align: center;
@@ -226,8 +178,7 @@
   display: grid; place-items: center; margin-bottom: 10px;
 }
 .vm-draft-empty-title { font-size: var(--fs-14); font-weight: 600; color: var(--color-text-1); }
-.vm-draft-empty-desc { margin: 4px 0 14px; max-width: 460px; font-size: var(--fs-12); color: var(--color-text-2); line-height: 1.6; }
-.vm-draft-empty-actions { display: flex; align-items: center; justify-content: center; gap: 10px; flex-wrap: wrap; }
+.vm-draft-empty-desc { margin: 4px 0 0; max-width: 460px; font-size: var(--fs-12); color: var(--color-text-2); line-height: 1.6; }
 
 .vm-draft-stack { display: flex; flex-direction: column; gap: 12px; }
 .vm-draft { border: 1px solid var(--color-border); border-radius: var(--radius-lg); background: var(--color-surface); overflow: hidden; transition: border-color 150ms ease, box-shadow 150ms ease; }
@@ -253,7 +204,6 @@
 .vm-draft-name { font-size: var(--fs-14); font-weight: 600; color: var(--color-text-1); overflow-wrap: anywhere; }
 .vm-draft-name.vm-is-placeholder { color: var(--color-text-3); font-weight: 500; }
 .vm-src-tag { display: inline-flex; align-items: center; padding: 1px 6px; border-radius: var(--radius-sm); font-size: 11px; font-weight: 500; white-space: nowrap; }
-.vm-src-tag.vm-src-nmpa { background: var(--color-brand-subtle); color: var(--color-brand); }
 .vm-src-tag.vm-src-import { background: var(--color-info-bg); color: var(--color-info-fg); }
 .vm-src-tag.vm-src-manual { background: #EEF2F6; color: var(--color-text-2); }
 .vm-draft-meta { margin-top: 2px; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: var(--fs-12); color: var(--color-text-2); }
@@ -264,7 +214,7 @@
 
 .vm-form-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px 16px; }
 .vm-form-grid.vm-cols-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-/* 联查带入 / 表格导入的行里缺必填：淡黄底提示「待补充」，与红色报错区分 */
+/* 表格导入的行里缺必填：淡黄底提示「待补充」，与红色报错区分 */
 .vm-form-grid .vm-input.vm-is-missing { border-color: #E7B96D; background: #FFFDF8; }
 .vm-form-grid .vm-input.vm-is-missing:focus { border-color: var(--color-brand); background: var(--color-surface); }
 .vm-form-grid .vm-input[aria-invalid="true"] { border-color: var(--color-danger-fg); background: #FFFBFB; }
@@ -438,7 +388,6 @@
 }
 @media (max-width: 720px) {
   .vm-container, .vm-list-body { padding-inline: 14px; }
-  .vm-lookup-row { grid-template-columns: 1fr; }
   .vm-form-grid { grid-template-columns: 1fr; }
   .vm-step-header, .vm-step-body { padding-inline: 14px; }
   .vm-draft-head { flex-wrap: wrap; }

@@ -37,6 +37,7 @@ import type { ToastMessage } from '../components/Toast';
 import { getRoleDashboardData, repFilingAnalysis } from '../data/mockData';
 import { reconStatusDisplay, taskStatusDisplay } from '../constants';
 import { useDashboardLayout } from '../hooks/useDashboardLayout';
+import { useProductNames } from '../hooks/useProductNames';
 import { usePermission } from '../context/PermissionContext';
 import { NO_REGION_SCOPE_TITLE, NO_REGION_SCOPE_DESCRIPTION, usePharmaRegionScope } from '../hooks/usePharmaRegionScope';
 import { RESOURCE_PAGES } from '../data/permissions';
@@ -524,12 +525,15 @@ function WorkbenchFilterDropdown({
   selected,
   onToggle,
   onClear,
+  labelOf,
 }: {
   label: string;
   options: string[];
   selected: string[];
   onToggle: (value: string) => void;
   onClear: () => void;
+  /** 选项文字（品种统一显示名「完整通用名（商品名）」）；勾选值仍是 options 里的名称 */
+  labelOf?: (value: string) => string;
 }) {
   const [open, setOpen] = useState(false);
 
@@ -591,7 +595,7 @@ function WorkbenchFilterDropdown({
                 }}
               >
                 <input type="checkbox" checked={selected.includes(option)} onChange={() => onToggle(option)} />
-                {option}
+                {labelOf?.(option) ?? option}
               </label>
             ))}
             <button
@@ -755,6 +759,8 @@ function WorkbenchTaskOverviewPanel({
   navigate: (page: PageId) => void;
 }) {
   const [showAll, setShowAll] = useState(false);
+  // 品种名称统一口径：任务卡片与「按品种」汇总显示「完整通用名（商品名）」；筛选值仍是任务数据里的名称
+  const productNames = useProductNames();
   const taskCols = 'minmax(0, 1.9fr) minmax(0, 1.2fr) minmax(0, 1.15fr) 108px 100px 92px';
   const aggCols = 'minmax(0, 1.6fr) 120px 120px 130px 140px';
   const modes: { key: 'task' | 'region' | 'variety' | 'provider'; label: string }[] = [
@@ -864,7 +870,7 @@ function WorkbenchTaskOverviewPanel({
                               onClick={() => onFilterVariety(task.varieties[0])}
                               style={{ border: 'none', background: 'none', padding: 0, color: 'var(--color-brand)', fontSize: 'var(--fs-12)', cursor: 'pointer', textAlign: 'left' }}
                             >
-                              {task.varieties[0]}
+                              {productNames.of(task.varieties[0])}
                             </button>
                             {varietyExtra > 0 && <span style={{ color: '#98A2B3' }}> +{varietyExtra}</span>}
                           </div>
@@ -943,7 +949,9 @@ function WorkbenchTaskOverviewPanel({
                     fontSize: 'var(--fs-13)',
                   }}
                 >
-                  <span style={{ color: '#344054', fontWeight: 600, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{row.key}</span>
+                  <span style={{ color: '#344054', fontWeight: 600, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                    {aggMode === 'variety' ? productNames.of(row.key) : row.key}
+                  </span>
                   <span style={{ color: '#344054' }}>{row.taskCount} 项</span>
                   <span style={{ color: row.anomalyCount > 0 ? '#C77A16' : '#98A2B3', fontWeight: row.anomalyCount > 0 ? 700 : 500 }}>
                     {row.anomalyCount > 0 ? `${row.anomalyCount} 项` : '暂无异常'}
@@ -1540,6 +1548,7 @@ function PharmaWorkbenchDashboard({ navigate, startupGuide }: { navigate: (page:
   const salesData = useMemo(() => getRoleDashboardData('药厂销售部门'), []);
   const complianceData = useMemo(() => getRoleDashboardData('药厂合规部门'), []);
   const workbench = salesData.salesWorkbench;
+  const productNames = useProductNames();
   // 药厂会话按部门管理区域叠加过滤（D2/D3，任务级）：工作台任务自带 regions；非药厂会话不过滤
   const regionScope = usePharmaRegionScope();
   const layout = useDashboardLayout('pharma', PHARMA_SECTION_IDS, PHARMA_DEFAULT_HIDDEN, PHARMA_SIZE_SPECS);
@@ -1917,6 +1926,7 @@ function PharmaWorkbenchDashboard({ navigate, startupGuide }: { navigate: (page:
         <WorkbenchFilterDropdown
           label="品种"
           options={workbench.filterOptions.varieties}
+          labelOf={productNames.of}
           selected={selVarieties}
           onToggle={value => toggleSelection(setSelVarieties, value)}
           onClear={() => setSelVarieties([])}

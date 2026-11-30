@@ -1,18 +1,23 @@
 /**
- * 服务商详情抽屉（2026-10-21 走查精简版 · 二轮）
- * 三页签：基本信息 / 准入材料 / 处理历史。
- * - 顶部状态小标题行已删：状态看「基本信息」页签；
- * - 「准入材料」并列铺开材料区与核查清单（不分子页签），填写类项并入材料区；
- *   审核中在内容顶部右侧显示逐项标记进度；
- * - 「处理历史」= 第三页签（当前任务全生命周期；原「合作记录」页签删除，合作状态看基本信息）；
- * - 外部准入：展示「外部已完成准入」与导入批次、时间、操作人、声明；
- * - 平台材料与核查清单仅对具备准入审核权限（vendor-access.approve）的角色可见；
- *   审核中就地逐项标记（通过/驳回+原因），全部通过即自动建立合作（store 幂等联动）。
+ * 准入任务详情抽屉（2026-11-30 对齐《准入管理》4.6 / 4.9，双模式单滚动布局）
+ * 仅被药厂侧「服务商准入」任务页挂载（合作关系页不经此抽屉）：
+ * - 审核模式（审核中 + 审核权限）：审核摘要（只保留三行：服务提供商 / 当前状态 / 材料模板含版本快照，
+ *   原「档案信息」整块已去掉）→ 资质材料逐项判定 → 核查清单 → 历史留痕；
+ *   复审任务顶部提示「上轮通过项已预填结论（可改判），仅需裁决驳回项」；
+ *   页脚按 R8 三阶段动态提示；驳回原因至少 5 字（R7）；驳回二次确认列出全部驳回项及原因（R10）。
+ * - 查看模式（其余状态）：准入码横幅（待提交阶段 + 复制）、状态与状态说明、档案信息
+ *   （药厂 / 服务商 / 模板及版本快照 / 各阶段时间，不展示准入有效期——准入不设有效期起止）、
+ *   材料清单（含逐项结论和驳回原因）、核查清单（仅审核方可见）、处理历史时间线。
+ * - 核查清单：系统内置、仅审核方可见，逐条勾选仅作核对记录（不参与判定、不落库）。
+ * - 审核通过（分两段）：确认段不填任何日期，确认即通过（长期有效）；成功段 ✓ 已准入（长期有效）+
+ *   合作关系已自动建立（来源：准入审核通过）+ 品种授权衔接提示；成功段不展示「准入有效期」信息块。
+ * - 外部准入：展示「外部已完成准入」与导入批次、时间、操作人、声明。
  */
 import { useEffect, useMemo, useState } from 'react';
 import {
   BadgeCheck,
   ClipboardCheck,
+  Copy,
   FileText,
   KeyRound,
   ShieldCheck,
@@ -20,7 +25,7 @@ import {
 import { Button } from '../../components/Button';
 import { Modal } from '../../components/Modal';
 import { EmptyState } from '../../components/EmptyState';
-import { Field } from '../complianceUi';
+import { StatusTag } from '../../components/StatusTag';
 import type { ToastMessage } from '../../components/Toast';
 import type { AccessTemplateItem, NavigateFn, VendorAccessRecord } from '../../types';
 import {
@@ -29,42 +34,22 @@ import {
   varietyAuthStateOf,
   type ProviderPharmaRelationship,
 } from '../../data/cooperationModel';
+import { subscribeTenantRegistry, tenantLoginAllowed } from '../../data/tenantRegistry';
 import { useVendorAccess } from '../../context/VendorAccessContext';
 import { usePermission } from '../../context/PermissionContext';
 import { useContract } from '../../context/ContractContext';
 import {
-  DrawerTabs,
   GroupHeader,
   HistoryTimeline,
   SnapshotItemsView,
   VerdictBadge,
 } from '../vendor-access/shared';
-import { mono, modalInputStyle, providerNameOf, usccOfProvider, VerdictControl } from './parts';
-
-type SectionKey = 'base' | 'basis' | 'history';
+import { mono, providerNameOf, usccOfProvider, VerdictControl } from './parts';
 
 const INFLIGHT_STATUSES = ['待服务商提交', '审核中', '已驳回'];
 
-function taskRowStatusOf(t: VendorAccessRecord): string {
-  if (t.status === '待服务商提交') return '待提交';
-  if (t.status === '审核中') return '待审核';
-  if (t.status === '已驳回') return '待补充';
-  return t.status;
-}
-
 function taskTimeOf(t: VendorAccessRecord): string {
   return t.submittedAt ?? t.claimedAt ?? t.createdAt ?? '';
-}
-
-/** 准入方式列口径（与主列表一致：平台审核 / 外部已准入） */
-function methodLabelOf(source?: 'access' | 'manual'): string {
-  return source === 'manual' ? '外部已准入' : '平台审核';
-}
-
-function todayStr(): string {
-  const d = new Date();
-  const p = (n: number) => String(n).padStart(2, '0');
-  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
 }
 
 interface Props {
@@ -73,22 +58,32 @@ interface Props {
   addToast: (msg: Omit<ToastMessage, 'id'>) => void;
   navigate?: NavigateFn;
   onClose: () => void;
-  initialSection?: SectionKey;
-  /** 从列表「审核资料」进入时预选的在途任务 */
+  /** 兼容旧调用签名（现按任务状态自动区分审核/查看模式） */
+  initialSection?: 'base' | 'basis';
+  /** 从列表「审核/查看」进入时预选的任务 */
   initialTaskId?: string;
 }
 
-export function VendorDetailDrawer({ providerTenantId, pharmaTenantId, addToast, navigate, onClose, initialSection = 'base', initialTaskId }: Props) {
+export function VendorDetailDrawer({ providerTenantId, pharmaTenantId, addToast, navigate, onClose, initialSection, initialTaskId }: Props) {
+  void initialSection;
   const { records, rejectTask, approveTask, withdrawTask } = useVendorAccess();
   const { contractOf } = useContract();
   const { can, previewReadOnly } = usePermission();
-  const canReview = can('vendor-access', 'approve') && !previewReadOnly;
+  // 查看资质材料仅看审核角色权限，不受只读预览误伤；写动作与撤回统一对齐底层权限口径
+  const canViewMaterials = can('vendor-access', 'approve');
+  const canReview = canViewMaterials && !previewReadOnly;
+  const canWithdraw = can('vendor-access', 'create') && canViewMaterials && !previewReadOnly;
 
-  // 合作数据修订号：审核通过建立合作 / 暂停恢复终止后详情实时刷新
+  // 合作数据与平台服务状态修订号：审核通过 / 合作状态变更 / 服务商平台启停后详情实时刷新
   const [coopRev, bump] = useState(0);
   useEffect(() => subscribeCooperation(() => bump((x) => x + 1)), []);
+  const [tenantRev, bumpTenant] = useState(0);
+  useEffect(() => subscribeTenantRegistry(() => bumpTenant((x) => x + 1)), []);
+  const providerServiceActive = useMemo(() => {
+    void tenantRev;
+    return tenantLoginAllowed(providerTenantId);
+  }, [providerTenantId, tenantRev]);
 
-  const [section, setSection] = useState<SectionKey>(initialSection);
   const [taskId, setTaskId] = useState<string | null>(initialTaskId ?? null);
   const [checkState, setCheckState] = useState<Record<string, boolean>>({});
   const [verdictDraft, setVerdictDraft] = useState<Record<string, { verdict: 'pass' | 'reject'; reason: string }>>({});
@@ -96,16 +91,12 @@ export function VendorDetailDrawer({ providerTenantId, pharmaTenantId, addToast,
   const [rejectError, setRejectError] = useState('');
   const [rejectOpen, setRejectOpen] = useState(false);
   const [approveOpen, setApproveOpen] = useState(false);
-  const [effFrom, setEffFrom] = useState('');
-  const [effTo, setEffTo] = useState('');
   const [withdrawOpen, setWithdrawOpen] = useState(false);
   const [withdrawError, setWithdrawError] = useState('');
-  /** 通过弹框成功段（二段式：确认段 → 就地成功反馈 + 品种授权/合同衔接引导） */
+  /** 通过弹框成功段（二段式：确认段（不填日期）→ 就地成功反馈 + 品种授权/合同衔接引导） */
   const [approveDone, setApproveDone] = useState<{
     vendorName: string;
     providerTenantId: string;
-    effFrom: string;
-    effTo: string;
     coopCreated: boolean;
     authState: 'granted' | 'missing';
   } | null>(null);
@@ -132,19 +123,24 @@ export function VendorDetailDrawer({ providerTenantId, pharmaTenantId, addToast,
   /** 展示任务：列表「查看/审核」带入指定任务；否则默认在途任务，再退最近一条 */
   const detail = taskId ? tasks.find((t) => t.id === taskId) : activeTask ?? tasks[0];
   const snapItems = detail?.requirementSnapshot.items ?? [];
-  const checklistCount = snapItems.filter((i) => i.kind === 'checklist').length;
   const checklistBlocks = snapItems
     .filter((i) => i.kind === 'checklist')
     .map((item) => ({ item, points: (item.checkPoints ?? '').split('\n').map((s) => s.trim()).filter(Boolean) }));
   const checklistTotal = checklistBlocks.reduce((n, b) => n + b.points.length, 0);
   const checklistDone = checklistBlocks.reduce((n, b) => n + b.points.filter((_, i) => checkState[`${b.item.key}-${i}`]).length, 0);
 
-  // 逐项审核结论（材料+填写项参与标记，核查类不参与）
+  // 逐项审核结论（材料项参与标记，核查类不参与）
   const reviewableItems = snapItems.filter((i) => i.kind !== 'checklist');
   const markedCount = reviewableItems.filter((i) => verdictDraft[i.key]).length;
   const rejectDrafts = reviewableItems.filter((i) => verdictDraft[i.key]?.verdict === 'reject');
-  const rejectMissingReason = rejectDrafts.filter((i) => !verdictDraft[i.key].reason.trim());
+  // R7：驳回原因至少 5 个字，不足视为未填写原因
+  const rejectMissingReason = rejectDrafts.filter((i) => (verdictDraft[i.key]?.reason ?? '').trim().length < 5);
   const allVerdictsMarked = !!detail?.submittedAt && reviewableItems.length > 0 && markedCount === reviewableItems.length;
+
+  // 文档 4.6：审核模式 = 审核中且具备审核权限；其余为查看模式（4.9 双方通用详情）
+  const reviewMode = detail?.status === '审核中' && canReview;
+  /** 复审任务：带上一轮按项结论进入审核（结论已预填、可改判） */
+  const isReReview = reviewMode && Object.values(detail?.itemVerdicts ?? {}).some((v) => v.verdict === 'pass');
 
   // 打开/切换任务时初始化结论草稿：审核中预填上轮结论（复审沿用），其余状态清空
   useEffect(() => {
@@ -187,13 +183,11 @@ export function VendorDetailDrawer({ providerTenantId, pharmaTenantId, addToast,
 
   function confirmApprove() {
     if (!detail) return;
-    const res = approveTask(detail.id, effFrom, effTo);
+    const res = approveTask(detail.id);
     if (res.ok) {
       setApproveDone({
         vendorName: detail.vendorName,
         providerTenantId,
-        effFrom,
-        effTo,
         coopCreated: !!res.coopCreated,
         authState: varietyAuthStateOf(pharmaTenantId, providerTenantId),
       });
@@ -227,10 +221,10 @@ export function VendorDetailDrawer({ providerTenantId, pharmaTenantId, addToast,
     if (!detail) return;
     const res = withdrawTask(detail.id, '');
     if (res.ok) {
-      addToast({ type: 'info', title: '任务已撤回', description: '已领取任务服务商端将立即失去权限；撤回记录经审计日志与服务商端「提交记录」查阅。' });
+      addToast({ type: 'info', title: '任务已撤回', description: '已领取任务服务商端将立即失去权限；撤回记录经审计日志与操作历史查阅。' });
       setWithdrawOpen(false);
       setWithdrawError('');
-      setTaskId(null);
+      onClose();
     } else {
       setWithdrawError(res.error ?? '操作失败');
     }
@@ -256,16 +250,28 @@ export function VendorDetailDrawer({ providerTenantId, pharmaTenantId, addToast,
 
   const contract = contractOf(providerTenantId);
 
+  // R8 页脚三阶段动态提示
+  const footerHint = !allVerdictsMarked
+    ? { tone: 'info' as const, text: `已标记 ${markedCount}/${reviewableItems.length} 项 · 全部标记后可选择通过或驳回` }
+    : rejectMissingReason.length > 0
+      ? { tone: 'error' as const, text: `尚有 ${rejectMissingReason.length} 个驳回项未填写原因（至少 5 字）` }
+      : { tone: 'ok' as const, text: `判定就绪：将通过 ${reviewableItems.length - rejectDrafts.length} 项 · 驳回 ${rejectDrafts.length} 项` };
+
   return (
     <Modal
       open
-      title={`服务商详情 · ${providerName}`}
+      title={detail ? (reviewMode ? `准入审核 · ${detail.vendorName || providerName}` : `任务详情 · ${detail.vendorName || providerName}`) : `任务详情 · ${providerName}`}
       onClose={onClose}
       width={960}
       footer={
         <>
+          {reviewMode && (
+            <span style={{ marginRight: 'auto', fontSize: 'var(--fs-12)', fontWeight: 600, color: footerHint.tone === 'error' ? '#C73A3A' : footerHint.tone === 'ok' ? '#248A5A' : '#667085' }}>
+              {footerHint.text}
+            </span>
+          )}
           <Button variant="outline" onClick={onClose}>关闭</Button>
-          {detail && ['待服务商提交', '审核中'].includes(detail.status) && canReview && (
+          {detail && ['待服务商提交', '审核中', '已驳回'].includes(detail.status) && canWithdraw && (
             <Button variant="danger" onClick={() => { setWithdrawOpen(true); setWithdrawError(''); }}>撤回任务</Button>
           )}
           {detail?.status === '审核中' && canReview && (
@@ -273,21 +279,32 @@ export function VendorDetailDrawer({ providerTenantId, pharmaTenantId, addToast,
               <Button
                 variant="danger"
                 disabled={!allVerdictsMarked || rejectDrafts.length === 0 || rejectMissingReason.length > 0}
+                title={
+                  !allVerdictsMarked
+                    ? '请先为全部材料项标记结论'
+                    : rejectDrafts.length === 0
+                      ? '没有驳回项：如全部通过，请直接「审核通过」'
+                      : rejectMissingReason.length > 0
+                        ? '每个驳回项须填写原因（至少 5 字）'
+                        : undefined
+                }
                 onClick={() => { setRejectOpen(true); setRejectError(''); }}
               >
-                驳回退回{rejectDrafts.length > 0 ? `（${rejectDrafts.length}）` : ''}
+                {rejectMissingReason.length > 0 ? `待填 ${rejectMissingReason.length} 项原因` : `驳回退回（${rejectDrafts.length}）`}
               </Button>
               <Button
                 variant="primary"
-                disabled={!allVerdictsMarked || rejectDrafts.length > 0}
-                onClick={() => {
-                  setApproveOpen(true);
-                  const y = new Date();
-                  y.setFullYear(y.getFullYear() + 1);
-                  const p = (n: number) => String(n).padStart(2, '0');
-                  setEffFrom(todayStr());
-                  setEffTo(`${y.getFullYear()}-${p(y.getMonth() + 1)}-${p(y.getDate())}`);
-                }}
+                disabled={!providerServiceActive || !allVerdictsMarked || rejectDrafts.length > 0}
+                title={
+                  !providerServiceActive
+                    ? '对方平台服务已暂停，暂不可通过准入'
+                    : !allVerdictsMarked
+                      ? '请先为全部材料项标记结论'
+                      : rejectDrafts.length > 0
+                        ? '存在驳回项时请使用「驳回退回」'
+                        : undefined
+                }
+                onClick={() => { setApproveOpen(true); }}
               >
                 审核通过
               </Button>
@@ -296,136 +313,177 @@ export function VendorDetailDrawer({ providerTenantId, pharmaTenantId, addToast,
         </>
       }
     >
-      <DrawerTabs<SectionKey>
-        tabs={[
-          { key: 'base', label: '基本信息' },
-          { key: 'basis', label: '准入材料' },
-          { key: 'history', label: '处理历史' },
-        ]}
-        active={section}
-        onChange={setSection}
-      />
-
-      <div style={{ paddingTop: 16, minHeight: 200 }}>
-        {/* ── 基本信息 ── */}
-        {section === 'base' && (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 8, padding: '4px 2px' }}>
-            {[
-              ['服务商名称', providerName],
-              ['统一社会信用代码', <span style={{ fontFamily: mono }}>{uscc ?? '—'}</span>],
-              ['准入状态', activeTask ? taskRowStatusOf(activeTask) : '已准入'],
-              ['合作状态', rel?.status === 'active' ? '合作中' : rel?.status === 'paused' ? '已暂停' : rel?.status === 'terminated' ? '已终止' : '尚未合作'],
-              ['准入方式', rel ? methodLabelOf(rel.source) : '平台审核（准入任务进行中）'],
-              ['合作生效日期', rel?.effectiveFrom ?? '—'],
-            ].map(([k, v]) => (
-              <div key={String(k)} style={{ display: 'flex', gap: 16, padding: '9px 14px', borderRadius: 8, background: '#FAFBFC', border: '1px solid var(--color-border)', fontSize: 'var(--fs-13)' }}>
-                <span style={{ width: 132, flexShrink: 0, color: 'var(--color-text-3)' }}>{k}</span>
-                <span style={{ fontWeight: 600, color: 'var(--color-text-1)' }}>{v}</span>
-              </div>
-            ))}
-            {rel?.status === 'paused' && (
-              <div style={{ padding: '9px 14px', borderRadius: 8, background: '#FEF3E2', border: '1px solid #F5D99A', fontSize: 'var(--fs-13)', color: '#92400E' }}>
-                合作暂停：{rel.pausedAt} · {rel.pausedReason}
-              </div>
-            )}
-            {rel?.status === 'terminated' && (
-              <div style={{ padding: '9px 14px', borderRadius: 8, background: '#FEECEC', border: '1px solid #F5C6C6', fontSize: 'var(--fs-13)', color: '#C73A3A' }}>
-                合作终止：{rel.terminatedAt} · {rel.terminatedReason}
-              </div>
-            )}
-          </div>
-        )}
-
-        {/* ── 准入材料：材料区与核查清单并列铺开（不分子页签） ── */}
-        {section === 'basis' && (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-            {rel?.source === 'manual' && <ExternalBasisPanel rel={rel} />}
-
-            {detail ? (
-              canReview ? (
-                <>
-                  {detail.status === '审核中' && (
-                    <div style={{ display: 'flex', justifyContent: 'flex-end', fontSize: 'var(--fs-12)', fontWeight: 600, fontFamily: mono, color: '#2F6BCE' }}>
-                      已标 {markedCount}/{reviewableItems.length}{rejectDrafts.length > 0 ? ` · 驳回 ${rejectDrafts.length}` : ''}
-                    </div>
-                  )}
-
-                  {detail.submittedAt ? (
-                    <SnapshotItemsView
-                      snapshot={detail.requirementSnapshot}
-                      attachments={detail.attachments}
-                      responses={detail.itemResponses}
-                      filterChecklist
-                      review
-                      licenseData={detail}
-                      onToast={addToast}
-                      itemExtra={verdictExtraOf}
-                    />
-                  ) : (
-                    <EmptyState icon={FileText} title="服务商尚未提交材料" description="服务商提交的材料将出现在此处。" />
-                  )}
-
-                  {checklistCount > 0 && (
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-                      <GroupHeader
-                        name="核查清单"
-                        right={
-                          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
-                            <span style={{ fontSize: 10, padding: '1px 7px', borderRadius: 999, background: '#FEF3E2', color: '#C77A16', fontWeight: 600 }}>仅审核方</span>
-                            <span style={{ fontSize: 'var(--fs-11)', fontWeight: 700, fontFamily: mono, color: '#C77A16' }}>已核查 {checklistDone} / {checklistTotal}</span>
-                          </span>
-                        }
-                      />
-                      <div style={{ padding: '8px 12px', borderRadius: 6, background: '#FEF8EE', border: '1px solid #F5D99A', fontSize: 'var(--fs-12)', color: '#92400E' }}>
-                        核查项仅审核方可见，服务商全程不可见；勾选仅作核对记录，不落库。
-                      </div>
-                      {checklistBlocks.map(({ item, points }) => (
-                        <div key={item.key}>
-                          <GroupHeader name={item.group} right={<span style={{ fontSize: 'var(--fs-11)', color: 'var(--color-text-3)' }}>{item.name}</span>} />
-                          <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-                            {points.map((pt, i) => {
-                              const key = `${item.key}-${i}`;
-                              return (
-                                <label key={key} style={{ display: 'flex', alignItems: 'flex-start', gap: 10, padding: '11px 14px', borderRadius: 8, border: `1px solid ${checkState[key] ? 'var(--color-brand)' : 'var(--color-border)'}`, cursor: 'pointer', background: checkState[key] ? 'var(--color-brand-subtle)' : '#fff' }}>
-                                  <input
-                                    type="checkbox"
-                                    checked={!!checkState[key]}
-                                    onChange={(e) => setCheckState((p) => ({ ...p, [key]: e.target.checked }))}
-                                    style={{ marginTop: 2, accentColor: 'var(--color-brand)', width: 15, height: 15 }}
-                                  />
-                                  <div style={{ fontSize: 'var(--fs-13)', color: 'var(--color-text-1)', lineHeight: 1.6 }}>{pt}</div>
-                                </label>
-                              );
-                            })}
-                          </div>
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                </>
-              ) : (
-                <div style={{ padding: '12px 16px', borderRadius: 8, background: '#F9FAFB', border: '1px solid var(--color-border)', fontSize: 'var(--fs-13)', color: 'var(--color-text-2)', lineHeight: 1.7 }}>
-                  准入材料与核查清单仅对具备准入审核权限的角色开放查看；当前角色可查看任务状态与处理时间。
+      {detail ? (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 16, paddingTop: 4, minHeight: 200 }}>
+          {/* ── 审核摘要（审核模式只保留三行；原「档案信息」整块已去掉）── */}
+          {reviewMode ? (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+              {[
+                ['服务提供商', `${detail.vendorName || providerName}${uscc ? ` · ${uscc}` : ''}`],
+                ['当前状态', <StatusTag key="st" status={detail.status} size="sm" />],
+                ['材料模板（版本快照）', `${detail.requirementSnapshot.templateName} ${detail.templateVersion}`],
+              ].map(([k, v]) => (
+                <div key={String(k)} style={{ display: 'flex', gap: 16, padding: '9px 14px', borderRadius: 8, background: '#FAFBFC', border: '1px solid var(--color-border)', fontSize: 'var(--fs-13)' }}>
+                  <span style={{ width: 148, flexShrink: 0, color: 'var(--color-text-3)' }}>{k}</span>
+                  <span style={{ fontWeight: 600, color: 'var(--color-text-1)' }}>{v}</span>
                 </div>
-              )
-            ) : rel?.source === 'manual' ? null : (
-              <EmptyState icon={ClipboardCheck} title="无平台准入任务" description="该服务商未经本厂线上准入流程（外部导入或历史数据）。" />
-            )}
-          </div>
-        )}
-
-        {/* ── 处理历史（当前任务全生命周期；合作状态看「基本信息」） ── */}
-        {section === 'history' && (
-          detail ? (
-            <HistoryTimeline history={detail.history} />
+              ))}
+            </div>
           ) : (
-            <EmptyState title="暂无处理历史" description="该服务商暂无平台准入任务记录。" />
-          )
-        )}
+            <>
+              {/* ── 查看模式：状态 + 准入码横幅（待提交阶段）── */}
+              <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+                <StatusTag status={detail.status} />
+                <span style={{ fontSize: 'var(--fs-12)', color: 'var(--color-text-2)' }}>
+                  模板：<strong style={{ color: 'var(--color-brand)' }}>{detail.requirementSnapshot.templateName} {detail.templateVersion}</strong>
+                </span>
+              </div>
+              {detail.status === '待服务商提交' && detail.admissionCode && (
+                <div style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '10px 14px', borderRadius: 8, border: '1px dashed color-mix(in srgb, var(--color-brand) 45%, transparent)', background: 'var(--color-brand-subtle)' }}>
+                  <KeyRound size={14} style={{ color: 'var(--color-brand)', flexShrink: 0 }} />
+                  <span style={{ fontSize: 'var(--fs-12)', color: 'var(--color-text-2)' }}>准入码</span>
+                  <span style={{ fontFamily: mono, fontSize: 18, fontWeight: 700, letterSpacing: '0.18em', color: 'var(--color-brand)' }}>{detail.admissionCode}</span>
+                  <Button variant="outline" size="sm" icon={<Copy size={12} />} onClick={() => addToast({ type: 'info', title: '（演示）准入码已复制', description: '原型不访问剪贴板，请手动记录。' })}>复制</Button>
+                </div>
+              )}
+              {rel?.source === 'manual' && <ExternalBasisPanel rel={rel} />}
+              {/* ── 档案信息（药厂 / 服务商 / 模板及版本快照 / 各阶段时间；不展示准入有效期）── */}
+              <div>
+                <GroupHeader name="档案信息" />
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                  {[
+                    ['药厂', detail.pharmaName],
+                    ['服务提供商', `${detail.vendorName || providerName}${uscc ? `（${uscc}）` : ''}`],
+                    ['材料模板（版本快照）', `${detail.requirementSnapshot.templateName} ${detail.templateVersion}（任务按创建时点快照执行）`],
+                    ['任务发起时间', detail.createdAt],
+                    ['服务商发起（绑定）', detail.claimedAt],
+                    ['最近提交', detail.submittedAt],
+                    ['审核结论', detail.reviewedAt ? `${detail.reviewedBy} · ${detail.reviewedAt}` : undefined],
+                    ['准入通过', detail.approvedAt],
+                  ].map(([k, v]) => (
+                    <div key={String(k)} style={{ display: 'flex', gap: 16, padding: '9px 14px', borderRadius: 8, background: '#FAFBFC', border: '1px solid var(--color-border)', fontSize: 'var(--fs-13)' }}>
+                      <span style={{ width: 148, flexShrink: 0, color: 'var(--color-text-3)' }}>{k}</span>
+                      <span style={{ fontWeight: 600, color: v ? 'var(--color-text-1)' : '#9CA3AF', fontFamily: typeof v === 'string' && /^\d{4}-/.test(v) ? mono : undefined }}>
+                        {v ?? '—'}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+                {detail.status === '已准入' && (
+                  <div style={{ marginTop: 10, padding: '10px 14px', borderRadius: 8, background: '#E6F5ED', border: '1px solid #C8E9D6', fontSize: 'var(--fs-13)', color: '#248A5A', display: 'flex', alignItems: 'center', gap: 8 }}>
+                    <ShieldCheck size={15} style={{ flexShrink: 0 }} />
+                    已准入（长期有效，不设有效期起止）
+                    {rel?.status === 'active'
+                      ? '；当前合作关系生效中'
+                      : rel?.status === 'paused'
+                        ? '；当前合作关系已暂停'
+                        : rel?.status === 'terminated'
+                          ? '；原合作关系已终止'
+                          : ''}。
+                  </div>
+                )}
+              </div>
+            </>
+          )}
 
-      </div>
+          {/* ── 对方平台服务暂停提醒（审核中阻断通过）── */}
+          {reviewMode && !providerServiceActive && (
+            <div style={{ padding: '10px 14px', borderRadius: 8, background: '#FEECEC', border: '1px solid #F5C6C6', fontSize: 'var(--fs-13)', color: '#C73A3A', fontWeight: 500 }}>
+              对方平台服务已暂停，暂不可通过准入；待对方平台服务恢复后再执行审核通过。
+            </div>
+          )}
 
-      {/* ── 通过（二段式：确认段 → 成功段含品种授权/合同衔接引导） ── */}
+          {/* ── 复审提示（文档 4.6：复审任务顶部提示）── */}
+          {isReReview && (
+            <div style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '10px 14px', borderRadius: 8, background: '#EBF2FE', border: '1px solid #C9DDF7', fontSize: 'var(--fs-13)', color: '#2F6BCE' }}>
+              <FileText size={14} />
+              复审任务：上轮通过项已预填结论（可改判），仅需裁决被驳回的项。
+            </div>
+          )}
+
+          {/* ── 资质材料逐项判定 / 材料清单 ── */}
+          {canViewMaterials ? (
+            detail.submittedAt ? (
+              <SnapshotItemsView
+                snapshot={detail.requirementSnapshot}
+                attachments={detail.attachments}
+                responses={detail.itemResponses}
+                filterChecklist
+                review
+                licenseData={detail}
+                onToast={addToast}
+                itemExtra={verdictExtraOf}
+              />
+            ) : (
+              <EmptyState icon={FileText} title="服务商尚未提交材料" description="服务商提交的材料将出现在此处。" />
+            )
+          ) : (
+            <div style={{ padding: '12px 16px', borderRadius: 8, background: '#F9FAFB', border: '1px solid var(--color-border)', fontSize: 'var(--fs-13)', color: 'var(--color-text-2)', lineHeight: 1.7 }}>
+              材料清单与核查清单仅对具备准入审核权限的角色开放查看；当前角色可查看任务状态与处理时间。
+            </div>
+          )}
+
+          {/* ── 核查清单（仅审核方可见；勾选仅作核对记录，不参与判定、不落库）── */}
+          {canViewMaterials && checklistBlocks.length > 0 && (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+              <GroupHeader
+                name="核查清单"
+                right={
+                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+                    <span style={{ fontSize: 10, padding: '1px 7px', borderRadius: 999, background: '#FEF3E2', color: '#C77A16', fontWeight: 600 }}>仅审核方</span>
+                    <span style={{ fontSize: 'var(--fs-11)', fontWeight: 700, fontFamily: mono, color: '#C77A16' }}>已核查 {checklistDone} / {checklistTotal}</span>
+                  </span>
+                }
+              />
+              <div style={{ padding: '8px 12px', borderRadius: 6, background: '#FEF8EE', border: '1px solid #F5D99A', fontSize: 'var(--fs-12)', color: '#92400E' }}>
+                核查项仅审核方可见，服务商全程不可见；勾选仅作核对记录，不落库。
+              </div>
+              {checklistBlocks.map(({ item, points }) => (
+                <div key={item.key}>
+                  {/* 核查项分组与外层标题同名（「核查清单」）时不重复出分组头，只标核查项名称 */}
+                  {item.group === '核查清单' ? (
+                    <div style={{ fontSize: 'var(--fs-12)', fontWeight: 600, color: 'var(--color-text-2)', marginBottom: 8 }}>{item.name}</div>
+                  ) : (
+                    <GroupHeader name={item.group} right={<span style={{ fontSize: 'var(--fs-11)', color: 'var(--color-text-3)' }}>{item.name}</span>} />
+                  )}
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                    {points.map((pt, i) => {
+                      const key = `${item.key}-${i}`;
+                      return (
+                        <label key={key} style={{ display: 'flex', alignItems: 'flex-start', gap: 10, padding: '11px 14px', borderRadius: 8, border: `1px solid ${checkState[key] ? 'var(--color-brand)' : 'var(--color-border)'}`, cursor: 'pointer', background: checkState[key] ? 'var(--color-brand-subtle)' : '#fff' }}>
+                          <input
+                            type="checkbox"
+                            checked={!!checkState[key]}
+                            onChange={(e) => setCheckState((p) => ({ ...p, [key]: e.target.checked }))}
+                            style={{ marginTop: 2, accentColor: 'var(--color-brand)', width: 15, height: 15 }}
+                          />
+                          <div style={{ fontSize: 'var(--fs-13)', color: 'var(--color-text-1)', lineHeight: 1.6 }}>{pt}</div>
+                        </label>
+                      );
+                    })}
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+
+          {/* ── 处理历史时间线 ── */}
+          <div>
+            <GroupHeader name="处理历史" />
+            <HistoryTimeline history={detail.history} />
+          </div>
+        </div>
+      ) : rel?.source === 'manual' ? (
+        <div style={{ paddingTop: 16, minHeight: 200 }}>
+          <ExternalBasisPanel rel={rel} />
+        </div>
+      ) : (
+        <div style={{ paddingTop: 16, minHeight: 200 }}>
+          <EmptyState icon={ClipboardCheck} title="无平台准入任务" description="该服务商未经本厂线上准入流程（外部导入或历史数据）。" />
+        </div>
+      )}
+
+      {/* ── 通过（分两段：确认段不填任何日期 → 成功段含品种授权/合同衔接引导）── */}
       <Modal
         open={approveOpen || !!approveDone}
         title={approveDone ? '已通过准入审核' : '确认通过准入审核'}
@@ -456,9 +514,9 @@ export function VendorDetailDrawer({ providerTenantId, pharmaTenantId, addToast,
                 <ShieldCheck size={17} />
               </span>
               <div>
-                <div style={{ fontSize: 'var(--fs-15)', fontWeight: 700, color: '#248A5A' }}>「{approveDone.vendorName}」已准入生效</div>
+                <div style={{ fontSize: 'var(--fs-15)', fontWeight: 700, color: '#248A5A' }}>「{approveDone.vendorName}」已准入（长期有效）</div>
                 <div style={{ fontSize: 'var(--fs-12)', color: 'var(--color-text-2)', marginTop: 2 }}>
-                  有效期 {approveDone.effFrom} ~ {approveDone.effTo} · {approveDone.coopCreated ? '已建立合作关系（合作中 / 平台准入）' : '合作关系保持生效'}
+                  {approveDone.coopCreated ? '合作关系已自动建立（来源：准入审核通过）' : '合作关系保持生效'}
                 </div>
               </div>
             </div>
@@ -504,22 +562,14 @@ export function VendorDetailDrawer({ providerTenantId, pharmaTenantId, addToast,
             <div style={{ fontSize: 'var(--fs-14)', lineHeight: 1.7 }}>
               确认通过「{detail?.vendorName || providerName}」的准入任务？
             </div>
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12, marginTop: 12 }}>
-              <Field label="有效期起始" required>
-                <input type="date" value={effFrom} onChange={(e) => setEffFrom(e.target.value)} style={modalInputStyle} />
-              </Field>
-              <Field label="有效期截止" required>
-                <input type="date" value={effTo} onChange={(e) => setEffTo(e.target.value)} style={modalInputStyle} />
-              </Field>
-            </div>
             <div style={{ marginTop: 10, padding: '9px 12px', borderRadius: 6, background: 'var(--color-brand-subtle)', fontSize: 'var(--fs-12)', color: 'var(--color-brand)', lineHeight: 1.7 }}>
-              通过后该服务商的合作关系自动生效（合作中 / 平台准入），无需再添加或启用；品种业务授权可在「业务授权」中配置。
+              确认即通过，<strong>不填任何日期</strong>——准入不设有效期起止，通过后长期有效；通过后该服务商的合作关系自动生效（来源：准入审核通过），品种业务授权可在「业务授权」中配置。
             </div>
           </div>
         )}
       </Modal>
 
-      {/* ── 驳回（按项退回） ── */}
+      {/* ── 驳回（R10：二次弹窗列出全部驳回项及原因）── */}
       <Modal
         open={rejectOpen}
         title={`驳回退回（${rejectDrafts.length} 项）`}

@@ -24,7 +24,6 @@ import {
   operators,
   schemes,
   splitRules,
-  tenantProducts,
   type ConditionItem,
   type GeoBand,
   type PayConfig,
@@ -53,6 +52,14 @@ import {
   renderFormulaVisual,
   rulesOverlap,
 } from './engine';
+import {
+  coveredProductIds,
+  matchPriceProduct,
+  migrateProductRefs,
+  occupiedProductIds,
+  specNoteOf,
+  type PriceProduct,
+} from './productBinding';
 
 type RouteState =
   | { view: 'lists' }
@@ -62,9 +69,13 @@ type RouteState =
 
 export interface MountOptions {
   onConfigMutated?: () => void;
+  /** 可配置的品种（品种档案 + 确认归属，稳定 ID；由页面从 useProductNames 传入） */
+  products: PriceProduct[];
+  /** 旧名称 → 品种稳定 ID；歧义 / 未知返回 null（唯一命中口径） */
+  stableIdOfName: (name: string) => string | null;
 }
 
-export function mountPriceTableV2(root: HTMLElement, options: MountOptions = {}): { destroy: () => void } {
+export function mountPriceTableV2(root: HTMLElement, options: MountOptions): { destroy: () => void } {
   const byId = <T extends HTMLElement = HTMLElement>(id: string): T | null =>
     root.querySelector<T>(`[id="${id}"]`);
 
@@ -74,18 +85,48 @@ export function mountPriceTableV2(root: HTMLElement, options: MountOptions = {})
   const fxDialog = byId<HTMLDialogElement>('pt-v2-fxDialog')!;
   const noticeEl = byId<HTMLElement>('pt-v2-notice')!;
 
+  const PRODUCTS = options.products;
+  const productById = new Map(PRODUCTS.map((p) => [p.id, p]));
+  const productOf = (id: string): PriceProduct | undefined => productById.get(id);
+  /** 品种显示名；档案里已不存在的 ID 保留绑定并如实标注，不自动解绑 */
+  const productLabel = (id: string): string => productOf(id)?.displayName ?? `（档案中未找到的品种 ${id}）`;
+
   /* ==================== 本地持久化与状态 ==================== */
+  /**
+   * 旧版按名称保存的适用品种 → 稳定 ID。无法唯一对应的名称原值进 legacyProducts（待核对），
+   * 每次加载重试一次：档案补齐后能唯一对应的历史名称按确认结果回到绑定。
+   */
+  function migratePriceList(pl: PriceListProfile): PriceListProfile {
+    if (pl.scope !== 'products') return pl;
+    const before = pl.products ?? [];
+    const beforeLegacy = pl.legacyProducts ?? [];
+    const kept = migrateProductRefs(before, PRODUCTS, options.stableIdOfName);
+    const retried = migrateProductRefs(beforeLegacy, PRODUCTS, options.stableIdOfName);
+    const productIds = [...kept.productIds, ...retried.productIds];
+    const legacy = [...kept.legacy, ...retried.legacy];
+    const same = (a: string[], b: string[]) => a.length === b.length && a.every((v, i) => v === b[i]);
+    if (same(productIds, before) && same(legacy, beforeLegacy)) return pl;
+    const next: PriceListProfile = { ...pl, products: productIds };
+    if (legacy.length) next.legacyProducts = legacy;
+    else delete next.legacyProducts;
+    return next;
+  }
+
   function loadDB(): PriceTableDB {
     try {
       const rawStr = localStorage.getItem(STORAGE_KEY) ?? localStorage.getItem(legacyStorageKey);
       if (rawStr) {
         const raw = JSON.parse(rawStr);
         if (Array.isArray(raw?.priceLists)) {
-          const priceLists = (raw.priceLists as PriceListProfile[]).filter((pl) => pl.clientId === currentTenantId);
+          const rawLists = (raw.priceLists as PriceListProfile[]).filter((pl) => pl.clientId === currentTenantId);
+          const priceLists = rawLists.map(migratePriceList);
           const activeListId = priceLists.some((pl) => pl.id === raw.activeListId)
             ? raw.activeListId
             : (priceLists[0]?.id ?? null);
-          return { activeListId, priceLists };
+          const next = { activeListId, priceLists };
+          // 发生过名称 → ID 迁移时立即落盘，刷新后绑定保持
+          if (priceLists.some((pl, i) => pl !== rawLists[i])) localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
+          return next;
         }
       }
     } catch {
@@ -177,19 +218,41 @@ export function mountPriceTableV2(root: HTMLElement, options: MountOptions = {})
     render();
   }
 
-  function occupiedProductsMap(): Record<string, string> {
-    const map: Record<string, string> = Object.create(null);
-    allPriceLists()
-      .filter((pl) => pl.scope === 'products')
-      .forEach((pl) => (pl.products ?? []).forEach((p) => { map[p] = pl.name; }));
-    return map;
+  /** 品种 ID → 已占用它的专用价目表名（同商品名的不同品种 ID 不同，互不占用） */
+  function occupiedProductNames(): Map<string, string> {
+    return occupiedProductIds(allPriceLists());
   }
 
-  function coveredProductsOf(pl: PriceListProfile | null): string[] {
+  /** 某价目表当前适用的品种（专用 = 显式绑定的稳定 ID；通用 = 未被占用的全部品种） */
+  function coveredProductsOf(pl: PriceListProfile | null): PriceProduct[] {
     if (!pl) return [];
-    if (pl.scope === 'products') return pl.products ?? [];
-    const occ = occupiedProductsMap();
-    return tenantProducts.filter((p) => !occ[p]);
+    return coveredProductIds(pl, PRODUCTS, allPriceLists())
+      .map(productOf)
+      .filter((p): p is PriceProduct => !!p);
+  }
+
+  /** 专属价目表绑定、但品种档案里已找不到的 ID：保留绑定并如实标注 */
+  function missingProductIdsOf(pl: PriceListProfile | null): string[] {
+    return pl?.scope === 'products' ? (pl.products ?? []).filter((id) => !productOf(id)) : [];
+  }
+
+  /** 待核对的旧名称绑定（按名称保存且无法唯一对应） */
+  const legacyProductsOf = (pl: PriceListProfile | null): string[] => pl?.legacyProducts ?? [];
+
+  /** 适用品种的文字清单：品种显示名 +（如有）档案缺失 / 待核对说明 */
+  function productNamesOf(pl: PriceListProfile | null): string[] {
+    return [
+      ...coveredProductsOf(pl).map((p) => p.displayName),
+      ...missingProductIdsOf(pl).map(productLabel),
+      ...legacyProductsOf(pl).map((name) => `${name}（待核对）`),
+    ];
+  }
+
+  /** 详情里的规格说明：已确认归属同一品种的多个规格 / 包装共用本价目表 */
+  function specNoteHTML(pl: PriceListProfile): string {
+    if (pl.scope !== 'products') return '';
+    const notes = coveredProductsOf(pl).map((p) => `${esc(p.displayName)}：${esc(specNoteOf(p))}`);
+    return notes.length ? `<p class="pl-copy-source">适用品种不分规格，以下规格均按本价目表执行 —— ${notes.join('；')}</p>` : '';
   }
 
   function totalRuleCountOf(pl: PriceListProfile): number {
@@ -275,26 +338,31 @@ export function mountPriceTableV2(root: HTMLElement, options: MountOptions = {})
       : '<span class="tag blue">品种价目表</span>';
   }
 
-  function renderProductsTags(pl: PriceListProfile, maxShow = 3) {
-    const list = coveredProductsOf(pl);
-    if (pl.scope === 'general') {
-      const chips = list.slice(0, maxShow).map((p) => `<span class="prod-tag auto">${esc(p)}</span>`).join('');
-      const more =
-        list.length > maxShow
-          ? `<span class="tag gray" title="${esc(list.join('、'))}">+${list.length - maxShow}</span>`
-          : '';
-      return `<div class="prod-tags">
-        <span class="secondary">未单独配置品种：</span>
-        ${list.length ? chips + more : '<span class="muted-dash">当前均已由品种价目表覆盖</span>'}
-      </div>`;
-    }
-    if (!list.length) return '<span class="muted-dash">尚未绑定品种</span>';
-    const chips = list.slice(0, maxShow).map((p) => `<span class="prod-tag">${esc(p)}</span>`).join('');
+  /** 品种标签：显示名统一口径；多规格品种悬停可见规格明细；档案缺失 / 待核对的旧名称单独标注 */
+  function productChipsHTML(pl: PriceListProfile, maxShow: number, auto: boolean): string {
+    const products = coveredProductsOf(pl);
+    const names = productNamesOf(pl);
+    const specTitles = products.filter((p) => p.specs.length > 1).map((p) => `${p.displayName}：${specNoteOf(p)}`);
+    const title = specTitles.length ? ` title="${esc(specTitles.join('；'))}"` : '';
+    const chips = names
+      .slice(0, maxShow)
+      .map((name, i) => `<span class="prod-tag${auto ? ' auto' : ''}${i >= products.length ? ' legacy' : ''}"${title}>${esc(name)}</span>`)
+      .join('');
     const more =
-      list.length > maxShow
-        ? `<span class="tag gray" title="${esc(list.join('、'))}">+${list.length - maxShow}</span>`
+      names.length > maxShow
+        ? `<span class="tag gray" title="${esc(names.join('、'))}">+${names.length - maxShow}</span>`
         : '';
     return `<div class="prod-tags">${chips}${more}</div>`;
+  }
+
+  function renderProductsTags(pl: PriceListProfile, maxShow = 3) {
+    if (pl.scope === 'general') {
+      return `<div class="prod-tags">
+        <span class="secondary">未单独配置品种：</span>
+        ${productNamesOf(pl).length ? productChipsHTML(pl, maxShow, true) : '<span class="muted-dash">当前均已由品种价目表覆盖</span>'}
+      </div>`;
+    }
+    return productNamesOf(pl).length ? productChipsHTML(pl, maxShow, false) : '<span class="muted-dash">尚未绑定品种</span>';
   }
 
   function renderPriceLists() {
@@ -303,9 +371,11 @@ export function mountPriceTableV2(root: HTMLElement, options: MountOptions = {})
     const filtered = allPriceLists().filter((pl) => {
       if (listFilter.scope && pl.scope !== listFilter.scope) return false;
       if (kw) {
-        const covered = coveredProductsOf(pl);
+        // 关键词同时匹配通用名、商品名、显示名、规格与批准文号
         const hitName = pl.name.includes(kw);
-        const hitProd = (pl.products ?? []).some((p) => p.includes(kw)) || covered.some((p) => p.includes(kw));
+        const hitProd =
+          coveredProductsOf(pl).some((p) => matchPriceProduct(p, kw)) ||
+          legacyProductsOf(pl).some((name) => name.includes(kw));
         if (!hitName && !hitProd) return false;
       }
       const day = (pl.updatedAt || '').slice(0, 10);
@@ -316,7 +386,7 @@ export function mountPriceTableV2(root: HTMLElement, options: MountOptions = {})
 
     const rowsHTML = filtered
       .map((pl) => {
-        const products = coveredProductsOf(pl);
+        const products = productNamesOf(pl);
         const general = pl.scope === 'general';
         const used = pl.inUseTasks > 0;
         return `<tr>
@@ -442,18 +512,20 @@ export function mountPriceTableV2(root: HTMLElement, options: MountOptions = {})
           showFormError('已有通用价目表，请选择品种专用。');
           return;
         }
-        const occupied = occupiedProductsMap();
-        const products = tenantProducts.filter((p) => pickedProducts.includes(p) && !occupied[p]);
+        // 占用判断按品种稳定 ID：同商品名的两款药 ID 不同，互不占用、互不串用
+        const occupied = occupiedProductNames();
+        const products = PRODUCTS.filter((p) => pickedProducts.includes(p.id) && !occupied.has(p.id));
         if (scope === 'products' && !products.length) {
           productError = '请至少选择一个可用品种。';
           renderModal();
           byId('prodTrigger')?.focus();
           return;
         }
+        const lead = products[0]?.displayName ?? '';
         const cleanName =
           scope === 'general'
             ? '通用价目表'
-            : (products.length === 1 ? products[0] : products[0] + '等' + products.length + '个品种') + '价目表';
+            : (products.length === 1 ? lead : lead + '等' + products.length + '个品种') + '价目表';
 
         let baseData: Pick<PriceListProfile, 'mode' | 'bands' | 'rules' | 'customServices' | 'standards'>;
         if (initFrom === '__blank__') {
@@ -483,7 +555,8 @@ export function mountPriceTableV2(root: HTMLElement, options: MountOptions = {})
           clientId: currentTenantId,
           name: cleanName,
           scope,
-          products: scope === 'products' ? products : [],
+          // 保存品种稳定 ID，不存显示名
+          products: scope === 'products' ? products.map((p) => p.id) : [],
           updatedAt: nowStr(),
           inUseTasks: 0,
           ...baseData,
@@ -507,8 +580,8 @@ export function mountPriceTableV2(root: HTMLElement, options: MountOptions = {})
     function renderModal() {
       const lists = allPriceLists();
       const hasGeneral = lists.some((pl) => pl.scope === 'general');
-      const occupied = occupiedProductsMap();
-      const available = tenantProducts.filter((p) => !occupied[p]);
+      const occupied = occupiedProductNames();
+      const available = PRODUCTS.filter((p) => !occupied.has(p.id));
       const modalRoot = byId('plModalRoot')!;
       modalRoot.innerHTML = `
         ${isCopy && source ? `<p class="pl-copy-source">复制来源　<strong>${esc(source.name)}</strong></p>` : ''}
@@ -527,12 +600,12 @@ export function mountPriceTableV2(root: HTMLElement, options: MountOptions = {})
             <label for="prodTrigger" class="pl-label">适用品种 <span class="req">*</span></label>
             <button type="button" id="prodTrigger" class="prod-trigger" aria-expanded="false" aria-controls="prodPanel" ${productError ? 'aria-invalid="true" aria-describedby="prodError"' : ''}><span id="prodValue"></span><span aria-hidden="true">⌄</span></button>
             <div id="prodPanel" class="prod-panel" hidden>
-              <input type="search" id="prodSearch" aria-label="搜索品种" placeholder="搜索品种">
-              <div class="prod-scroll">${[...available, ...tenantProducts.filter((p) => occupied[p])]
+              <input type="search" id="prodSearch" aria-label="搜索品种" placeholder="搜索通用名、商品名或批准文号">
+              <div class="prod-scroll">${[...available, ...PRODUCTS.filter((p) => occupied.has(p.id))]
                 .map(
                   (p) => `
-                <label class="prod-option"><input type="checkbox" data-prod-pick="${esc(p)}" ${occupied[p] ? 'disabled' : ''} ${pickedProducts.includes(p) ? 'checked' : ''}>
-                <span>${esc(p)}</span>${occupied[p] ? `<small>已配置 · ${esc(occupied[p])}</small>` : ''}</label>`,
+                <label class="prod-option"><input type="checkbox" data-prod-pick="${esc(p.id)}" ${occupied.has(p.id) ? 'disabled' : ''} ${pickedProducts.includes(p.id) ? 'checked' : ''}>
+                <span>${esc(p.displayName)}</span>${p.specs.length > 1 ? `<small>含 ${p.specs.length} 个规格</small>` : ''}${occupied.has(p.id) ? `<small>已配置 · ${esc(occupied.get(p.id)!)}</small>` : ''}</label>`,
                 )
                 .join('')}
                 <p id="noProdMatch" class="no-prod-match" hidden>未找到匹配品种</p>
@@ -540,7 +613,7 @@ export function mountPriceTableV2(root: HTMLElement, options: MountOptions = {})
               <div class="prod-tools"><button type="button" id="pickMatches" class="link">全选可选结果</button><button type="button" id="finishPick" class="soft sm">完成选择</button></div>
             </div>
             ${productError ? `<span class="field-msg error" id="prodError">${productError}</span>` : ''}
-            <small>保存后适用品种锁定，价格规则可继续维护。</small>
+            <small>按品种配置、不分规格：同一品种的多个规格 / 包装只列一项，保存后一并适用。保存后适用品种锁定，价格规则可继续维护。</small>
           </div>`
         }
         ${
@@ -579,10 +652,12 @@ export function mountPriceTableV2(root: HTMLElement, options: MountOptions = {})
 
       function updateSelection() {
         pickedProducts = optionsEls.filter((box) => box.checked && !box.disabled).map((box) => box.dataset.prodPick!);
+        // 已选回显用品种显示名
+        const pickedNames = pickedProducts.map(productLabel);
         byId('prodValue')!.textContent =
-          pickedProducts.length > 2
-            ? pickedProducts.slice(0, 2).join('、') + ' 等 ' + pickedProducts.length + ' 个品种'
-            : pickedProducts.join('、') || '请选择品种（可多选）';
+          pickedNames.length > 2
+            ? pickedNames.slice(0, 2).join('、') + ' 等 ' + pickedNames.length + ' 个品种'
+            : pickedNames.join('、') || '请选择品种（可多选）';
         const matches = optionsEls.filter((box) => !box.disabled && !box.closest('label')?.hidden);
         const pickAllBtn = byId<HTMLButtonElement>('pickMatches');
         if (pickAllBtn) pickAllBtn.disabled = !matches.some((box) => !box.checked);
@@ -612,9 +687,11 @@ export function mountPriceTableV2(root: HTMLElement, options: MountOptions = {})
         if (e.key === 'Enter' && e.target === search) e.preventDefault();
       };
       search.oninput = () => {
+        // 搜索同时支持通用名、商品名（含规格 / 批准文号），选项值仍是稳定 ID
         optionsEls.forEach((box) => {
           const lbl = box.closest('label');
-          if (lbl) lbl.hidden = !(box.dataset.prodPick ?? '').includes(search.value.trim());
+          const product = productOf(box.dataset.prodPick ?? '');
+          if (lbl) lbl.hidden = !product || !matchPriceProduct(product, search.value);
         });
         const noMatch = byId('noProdMatch');
         if (noMatch) noMatch.hidden = optionsEls.some((box) => !box.closest('label')?.hidden);
@@ -692,7 +769,6 @@ export function mountPriceTableV2(root: HTMLElement, options: MountOptions = {})
       return;
     }
 
-    const affectedProducts = coveredProductsOf(pl);
     const ruleTotal = totalRuleCountOf(pl);
     const prodLabel = pl.scope === 'general' ? '失去兜底覆盖的品种' : '将失去绑定的品种';
 
@@ -706,8 +782,8 @@ export function mountPriceTableV2(root: HTMLElement, options: MountOptions = {})
           <dt>价目表类型</dt><dd>${pl.scope === 'general' ? '通用价目表' : '品种价目表'}</dd>
           <dt>${prodLabel}</dt>
           <dd>${
-            affectedProducts.length
-              ? `<div class="prod-tags">${affectedProducts.map((p) => `<span class="prod-tag">${esc(p)}</span>`).join('')}</div>`
+            productNamesOf(pl).length
+              ? productChipsHTML(pl, Number.MAX_SAFE_INTEGER, false)
               : '<span class="secondary">无受影响品种</span>'
           }</dd>
           <dt>将清除的规则</dt><dd><strong class="mono">${ruleTotal}</strong> 条计价规则及对应地域档位配置</dd>
@@ -874,6 +950,7 @@ export function mountPriceTableV2(root: HTMLElement, options: MountOptions = {})
             ${scopeTagHTML(pl)}
             ${renderProductsTags(pl, 4)}
           </div>
+          ${specNoteHTML(pl)}
         </div>
         <div class="context-bar">
           <button type="button" id="goBands">地域档位模板</button>

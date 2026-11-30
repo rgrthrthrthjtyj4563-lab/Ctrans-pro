@@ -3,6 +3,7 @@ import { FileText } from "lucide-react"
 import { Button } from "../../components/Button"
 import { Modal } from "../../components/Modal"
 import { formatCNY } from "../../context/TaskDataContext"
+import { useProductNames } from "../../hooks/useProductNames"
 import { FILE_KIND_LABEL, fileKindOf, isInlinePreviewable } from "../../utils/attachment"
 import type { ReportFile, Task } from "../../types"
 import { Banner, Field, Info, inputStyle } from "./shared"
@@ -141,6 +142,8 @@ export function ReportUploadModal({
   const [selectedId, setSelectedId] = useState("")
   const [fileName, setFileName] = useState("")
   const [fileUrl, setFileUrl] = useState<string | undefined>(undefined)
+  // 品种名称统一口径（显示用「完整通用名（商品名）」，数据里的品种键不变）
+  const productNames = useProductNames()
   useEffect(() => {
     setSelectedId(editing?.id ?? "")
     setFileName(editing?.fileName ?? "")
@@ -210,7 +213,7 @@ export function ReportUploadModal({
             <option value="">请选择</option>
             {targets.map((r) => (
               <option key={r.id} value={r.id}>
-                {r.name}（{r.variety ?? "—"} · {r.region ?? "全国"}
+                {r.name}（{productNames.of(r.variety) || "—"} · {r.region ?? "全国"}
                 {r.status === "驳回" ? " · 已退回" : ""}）
               </option>
             ))}
@@ -293,7 +296,7 @@ export function ReportUploadModal({
             }}
           >
             <Field label="所属品种">
-              <input value={target.variety ?? "—"} readOnly style={lockedFieldStyle} />
+              <input value={productNames.of(target.variety) || "—"} readOnly style={lockedFieldStyle} />
             </Field>
             <Field label="所属区域">
               <input value={target.region ?? "全国"} readOnly style={lockedFieldStyle} />

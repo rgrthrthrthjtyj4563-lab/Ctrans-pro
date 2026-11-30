@@ -5,6 +5,7 @@ import {
   FileText,
   Inbox,
   KeyRound,
+  ShieldAlert,
   ShieldCheck,
   Upload,
 } from 'lucide-react';
@@ -21,6 +22,11 @@ import {
   type AccessValidation,
   type VendorMaterialInput,
 } from '../../context/VendorAccessContext';
+import { relationshipsOfProvider } from '../../data/cooperationModel';
+import { getTenantRegistrySnapshot } from '../../data/tenantRegistry';
+import { usePermission } from '../../context/PermissionContext';
+import { useCooperationRevision } from '../../hooks/useServingBizScope';
+import { consumeOpenAccessClaim, consumeOpenAccessTask } from './providerAdmission';
 import {
   AuditPointsBox as SharedAuditPoints,
   CountHint,
@@ -35,28 +41,100 @@ import {
 } from './shared';
 
 /**
- * 服务商侧 · 准入任务（2026-09-21 反撮合整改）
+ * 服务商侧 · 准入任务（2026-09-21 反撮合整改；2026-11-30 对齐《准入管理》文档）
  * 药厂是准入流程的唯一发起方：任务由药厂创建并发送给本服务商主体，
  * 本页只呈现「发给自己的任务」——不提供药厂搜索、药厂浏览或自主发起入口；
  * 服务商可在「待服务商提交」提交材料、在「已驳回」（按项退回）修改驳回项后重新提交。
+ * 文档 4.5：输码页对已线下完成准入的服务商直接提示「该服务商已线下操作过准入」，不再走线上输码；
+ * 文档 4.9：任务详情在待提交阶段展示准入码横幅；准入通过长期有效（无有效期起止）。
  */
 
 interface Props {
   addToast: (msg: Omit<ToastMessage, 'id'>) => void;
 }
 
-const RESUME_KEY = 'va-resume-record';
-
 /** 服务商可提交材料的窗口态：待服务商提交=首次提交；已驳回=按项退回后修改驳回项重新提交（通过项锁定） */
 const EDITABLE_STATUSES = ['待服务商提交', '已驳回'];
 
+/**
+ * 8 格准入码输入（文档 4.5：8 格大输入框，逐格录入，支持整段粘贴，确认前可修改）
+ * 值为从左到右紧凑的字符串：单格录入依次填入下一个空位；粘贴满 8 位整段替换，不足 8 位从当前格起填入。
+ */
+function CodeInput8({ value, onChange }: { value: string; onChange: (v: string) => void }) {
+  const inputs = useRef<Array<HTMLInputElement | null>>([]);
+  const chars = Array.from({ length: 8 }, (_, i) => value[i] ?? '');
+
+  function write(index: number, raw: string) {
+    const start = raw.length >= 8 ? 0 : Math.min(index, value.length);
+    onChange((value.slice(0, start) + raw + value.slice(start + raw.length)).toUpperCase().slice(0, 8));
+    inputs.current[Math.min(start + raw.length, 7)]?.focus();
+  }
+
+  return (
+    <div style={{ display: 'flex', gap: 6, justifyContent: 'center' }} aria-label="8 位准入码">
+      {chars.map((ch, i) => (
+        <input
+          key={i}
+          ref={(el) => { inputs.current[i] = el; }}
+          value={ch}
+          inputMode="text"
+          autoFocus={i === 0}
+          aria-label={`第 ${i + 1} 位`}
+          style={{
+            width: 42, height: 52, textAlign: 'center', fontFamily: mono, fontSize: 22, fontWeight: 700,
+            textTransform: 'uppercase', border: '1.5px solid var(--color-border-strong)', borderRadius: 8,
+            outline: 'none', background: '#fff', padding: 0,
+          }}
+          onChange={(e) => {
+            const raw = e.target.value.replace(/[^A-Za-z0-9]/g, '').toUpperCase();
+            if (!raw) {
+              // 清空当前格：其后内容依次前移
+              onChange(value.slice(0, i) + value.slice(i + 1));
+              return;
+            }
+            write(i, raw);
+          }}
+          onKeyDown={(e) => {
+            if (e.key === 'Backspace' && !chars[i] && i > 0) {
+              // 空格退格：清除上一格并前移焦点
+              onChange(value.slice(0, i - 1) + value.slice(i));
+              inputs.current[i - 1]?.focus();
+              e.preventDefault();
+            }
+            if (e.key === 'ArrowLeft' && i > 0) inputs.current[i - 1]?.focus();
+            if (e.key === 'ArrowRight' && i < 7) inputs.current[i + 1]?.focus();
+          }}
+          onFocus={(e) => e.currentTarget.select()}
+        />
+      ))}
+    </div>
+  );
+}
+
 export function MyTasksTab({ addToast }: Props) {
   const { myTasks, claimTask } = useVendorAccess();
+  const { principal, previewReadOnly } = usePermission();
+  const coopRev = useCooperationRevision();
+  const myTenantId = principal.realm === 'TENANT' ? principal.tenantId : '';
   const [activeId, setActiveId] = useState<string | null>(null);
   /** 输入准入码发起准入 */
   const [claimOpen, setClaimOpen] = useState(false);
   const [claimCode, setClaimCode] = useState('');
   const [claimError, setClaimError] = useState('');
+
+  // 工作台引导页带来的定位意图（挂载时消费一次）：
+  // 「提交材料 / 修改后重新提交」→ 直接进入该任务的工作台；「输入准入码」→ 直接弹出输码框
+  useEffect(() => {
+    const targetId = consumeOpenAccessTask();
+    if (targetId) setActiveId(targetId);
+    if (!previewReadOnly && consumeOpenAccessClaim()) setClaimOpen(true);
+  }, [previewReadOnly]);
+
+  /** 尚未建立任何合作：空列表给出「尚未建立合作，暂不能开展业务」引导 */
+  const unadmitted = useMemo(() => {
+    void coopRev;
+    return myTenantId ? relationshipsOfProvider(myTenantId).length === 0 : false;
+  }, [myTenantId, coopRev]);
 
   function handleClaim() {
     const res = claimTask(claimCode);
@@ -75,27 +153,11 @@ export function MyTasksTab({ addToast }: Props) {
     }
   }
 
-  // 从「提交记录」页带来的续办意图：直接进入对应任务的工作台
-  const resumedOnce = useRef(false);
-  useEffect(() => {
-    if (resumedOnce.current) return;
-    resumedOnce.current = true;
-    const rid = sessionStorage.getItem(RESUME_KEY);
-    if (!rid) return;
-    sessionStorage.removeItem(RESUME_KEY);
-    const task = myTasks.find((r) => r.id === rid);
-    if (task) {
-      setActiveId(task.id);
-      addToast({ type: 'info', title: '已定位目标任务', description: `「${task.pharmaName}」的准入任务（${task.status}）。` });
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [myTasks]);
-
   const active = activeId ? myTasks.find((r) => r.id === activeId) : undefined;
 
-  /** 列表展示口径：已撤回/已失效/已撤销 的历史记录不显示（撤回任务从「提交记录」口径中隐去） */
+  /** 列表展示口径：已撤回等封闭态历史记录不显示（撤回任务数据与操作记录保留） */
   const shownTasks = useMemo(
-    () => myTasks.filter((r) => !['已撤回', '已失效', '已撤销'].includes(r.status)),
+    () => myTasks.filter((r) => r.status !== '已撤回'),
     [myTasks],
   );
 
@@ -106,9 +168,11 @@ export function MyTasksTab({ addToast }: Props) {
         description="输入药厂提供的准入码，发起准入。您可仅在任务授权范围内提交材料。"
         dataRange="本服务商主体"
         actions={
-          <Button variant="primary" size="sm" icon={<KeyRound size={14} />} onClick={() => setClaimOpen(true)}>
-            输入准入码
-          </Button>
+          !previewReadOnly ? (
+            <Button variant="primary" size="sm" icon={<KeyRound size={14} />} onClick={() => setClaimOpen(true)}>
+              输入准入码
+            </Button>
+          ) : undefined
         }
       />
 
@@ -116,26 +180,37 @@ export function MyTasksTab({ addToast }: Props) {
         {active ? (
           <TaskWorkspace task={active} addToast={addToast} onBack={() => setActiveId(null)} />
         ) : shownTasks.length === 0 ? (
-          <EmptyState
-            icon={Inbox}
-            title="暂无准入任务"
-            description="暂无待处理的药厂准入任务，请联系合作药厂获取准入码。"
-          />
+          unadmitted ? (
+            /* 建号 ≠ 可用：尚未建立合作的服务商空列表给出明确的下一步 */
+            <EmptyState
+              icon={ShieldAlert}
+              title="尚未建立合作关系，暂不能开展业务"
+              description="账号已创建，但还不能开展业务：请输入药厂提供的 8 位准入码发起准入，药厂审核通过后即可承接任务。"
+              action={!previewReadOnly ? { label: '输入准入码', onClick: () => setClaimOpen(true) } : undefined}
+            />
+          ) : (
+            <EmptyState
+              icon={Inbox}
+              title="暂无准入任务"
+              description="暂无待处理的药厂准入任务，请联系合作药厂获取准入码。"
+            />
+          )
         ) : (
           <>
             <div style={{ background: '#fff', border: '1px solid var(--color-border)', borderRadius: 8, overflow: 'hidden' }}>
               <div style={{ overflowX: 'auto' }}>
-                <table style={{ width: '100%', borderCollapse: 'collapse', minWidth: 720 }}>
+                <table style={{ width: '100%', borderCollapse: 'collapse', minWidth: 640 }}>
                   <thead>
                     <tr>
-                      {['药厂名称', '材料模板', '状态', '发起时间', '操作'].map((h) => (
+                      {/* 文档 4.2 服务商视角 4 列：药厂 / 材料模板 / 状态 / 操作（无时间列） */}
+                      {['药厂名称', '材料模板', '状态', '操作'].map((h) => (
                         <th key={h} style={{ textAlign: 'left', padding: '10px 14px', fontSize: 'var(--fs-12)', fontWeight: 600, color: '#667085', background: '#F9FAFB', borderBottom: '1px solid var(--color-border)', whiteSpace: 'nowrap' }}>{h}</th>
                       ))}
                     </tr>
                   </thead>
                   <tbody>
                     {shownTasks.map((r, idx) => {
-                      const editable = EDITABLE_STATUSES.includes(r.status);
+                      const editable = EDITABLE_STATUSES.includes(r.status) && !previewReadOnly;
                       return (
                         <tr key={r.id} style={{ background: idx % 2 === 0 ? '#fff' : '#FAFAFA' }}>
                           <td style={{ padding: '11px 14px', fontSize: 'var(--fs-13)', fontWeight: 600, borderBottom: '1px solid #F3F4F6' }}>
@@ -148,7 +223,6 @@ export function MyTasksTab({ addToast }: Props) {
                           <td style={{ padding: '11px 14px', borderBottom: '1px solid #F3F4F6' }}>
                             <StatusTag status={r.status} />
                           </td>
-                          <td style={{ padding: '11px 14px', fontSize: 'var(--fs-12)', fontFamily: mono, borderBottom: '1px solid #F3F4F6' }}>{r.claimedAt || '—'}</td>
                           <td style={{ padding: '11px 14px', borderBottom: '1px solid #F3F4F6', whiteSpace: 'nowrap' }}>
                             {editable && (
                               <Button variant="primary" size="sm" onClick={() => setActiveId(r.id)}>
@@ -175,7 +249,7 @@ export function MyTasksTab({ addToast }: Props) {
         open={claimOpen}
         title="输入准入码"
         onClose={() => setClaimOpen(false)}
-        width={440}
+        width={480}
         footer={
           <>
             <Button variant="outline" onClick={() => setClaimOpen(false)}>取消</Button>
@@ -184,16 +258,9 @@ export function MyTasksTab({ addToast }: Props) {
         }
       >
         <div style={{ textAlign: 'center', padding: '4px 0' }}>
-          <input
-            value={claimCode}
-            onChange={(e) => { setClaimCode(e.target.value.toUpperCase().slice(0, 8)); if (claimError) setClaimError(''); }}
-            onKeyDown={(e) => { if (e.key === 'Enter' && claimCode.trim().length === 8) handleClaim(); }}
-            placeholder="8 位准入码"
-            aria-label="8 位准入码"
-            style={{ width: '100%', textAlign: 'center', fontFamily: mono, fontSize: 22, fontWeight: 700, letterSpacing: '0.25em', padding: '12px 10px', border: '1.5px solid var(--color-border-strong)', borderRadius: 8, outline: 'none', textTransform: 'uppercase' }}
-          />
-          <div style={{ marginTop: 8, fontSize: 'var(--fs-12)', color: 'var(--color-text-3)' }}>
-            请输入药厂线下提供给贵司的一次性准入码；发起后任务将绑定本服务商主体。
+          <CodeInput8 value={claimCode} onChange={(v) => { setClaimCode(v); if (claimError) setClaimError(''); }} />
+          <div style={{ marginTop: 10, fontSize: 'var(--fs-12)', color: 'var(--color-text-3)' }}>
+            请输入药厂线下提供给贵司的一次性准入码；确认前可修改，发起后任务将绑定本服务商主体。
             <br />演示环境固定准入码：<span style={{ fontFamily: mono, fontWeight: 700, color: 'var(--color-text-2)' }}>12345678</span>
           </div>
           {claimError && <div style={{ marginTop: 8, fontSize: 'var(--fs-12)', color: '#C73A3A' }}>{claimError}</div>}
@@ -217,19 +284,36 @@ interface FormState {
   attachments: Record<string, string[]>;
 }
 
-function formOfTask(task: VendorAccessRecord, prefill?: VendorAccessRecord): FormState {
+type CompanyFields = Pick<FormState, 'vendorName' | 'creditCode' | 'legalRep' | 'address' | 'contactName' | 'contactMobile'>;
+
+/** 建号资料带入：租户登记的企业资料作为首次提交「企业基础资料」的默认值（登记未填的项由服务商补填） */
+function companyDefaultsOf(tenantId: string): Partial<CompanyFields> {
+  const tenant = getTenantRegistrySnapshot().tenants.find((t) => t.enterpriseOrgId === tenantId);
+  const profile = tenant?.profile;
+  if (!profile) return {};
+  return {
+    vendorName: profile.legalName || tenant.shortName || '',
+    creditCode: profile.uscc || '',
+    address: profile.address || '',
+    contactName: profile.contactName || '',
+    contactMobile: profile.contactPhone || '',
+  };
+}
+
+function formOfTask(task: VendorAccessRecord, prefill?: VendorAccessRecord, company: Partial<CompanyFields> = {}): FormState {
   const src = task.status === '待服务商提交' && !task.submittedAt && prefill ? prefill : task;
   // 驳回重提：被驳回项的旧材料/旧填写清空，强制按驳回原因重新上传；通过项材料保留（锁定展示）
   const rejectedKeys = new Set(
     Object.entries(task.itemVerdicts ?? {}).filter(([, v]) => v.verdict === 'reject').map(([k]) => k),
   );
   return {
-    vendorName: src.vendorName || '',
-    creditCode: src.creditCode || '',
-    legalRep: src.legalRep || '',
-    address: src.address || '',
-    contactName: src.contactName || '',
-    contactMobile: src.contactMobile || '',
+    // 企业基础资料：任务/既往提交优先，缺失项以建号登记资料兜底
+    vendorName: src.vendorName || company.vendorName || '',
+    creditCode: src.creditCode || company.creditCode || '',
+    legalRep: src.legalRep || company.legalRep || '',
+    address: src.address || company.address || '',
+    contactName: src.contactName || company.contactName || '',
+    contactMobile: src.contactMobile || company.contactMobile || '',
     itemResponses: Object.fromEntries(
       Object.entries(task.itemResponses).map(([k, v]) => [k, rejectedKeys.has(k) ? '' : v]),
     ),
@@ -249,13 +333,14 @@ function TaskWorkspace({
   onBack: () => void;
 }) {
   const { myTasks, submitTaskMaterial } = useVendorAccess();
-  const editable = EDITABLE_STATUSES.includes(task.status);
+  const { previewReadOnly } = usePermission();
+  const editable = EDITABLE_STATUSES.includes(task.status) && !previewReadOnly;
   /** 驳回重提场景：通过项锁定只读、驳回项按原因修改 */
   const isResubmit = task.status === '已驳回';
   const verdicts = task.itemVerdicts ?? {};
 
   const [form, setForm] = useState<FormState>(() =>
-    formOfTask(task, [...myTasks].find((r) => r.submittedAt)),
+    formOfTask(task, [...myTasks].find((r) => r.submittedAt), companyDefaultsOf(task.providerTenantId ?? '')),
   );
   const [errors, setErrors] = useState<AccessValidation | null>(null);
   const [uploadFor, setUploadFor] = useState<AccessTemplateItem | null>(null);
@@ -366,9 +451,6 @@ function TaskWorkspace({
               <span>材料模板：{snapshot.templateName} · <strong style={{ color: 'var(--color-brand)' }}>{task.templateVersion}</strong></span>
               <span>发起时间：<span style={{ fontFamily: mono }}>{task.claimedAt || '—'}</span></span>
               {task.submittedAt && <span>最近提交：<span style={{ fontFamily: mono }}>{task.submittedAt}</span></span>}
-              {task.status === '已准入' && (
-                <span style={{ color: '#248A5A', fontWeight: 600 }}>有效期：{task.effectiveFrom} ~ {task.effectiveTo}</span>
-              )}
             </div>
           </div>
           <div style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '6px 12px', borderRadius: 8, background: '#F9FAFB', border: '1px solid var(--color-border)', fontSize: 'var(--fs-12)', color: 'var(--color-text-2)', maxWidth: 300 }}>
@@ -376,6 +458,15 @@ function TaskWorkspace({
             该任务由药厂发起，您仅可在任务授权范围内提交材料。
           </div>
         </div>
+        {/* 文档 4.9：准入码横幅（待提交阶段展示 + 复制） */}
+        {task.status === '待服务商提交' && task.admissionCode && (
+          <div style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '10px 18px', borderTop: '1px dashed #F3F4F6', background: '#FDFDFB' }}>
+            <KeyRound size={14} style={{ color: 'var(--color-brand)', flexShrink: 0 }} />
+            <span style={{ fontSize: 'var(--fs-12)', color: 'var(--color-text-2)' }}>准入码</span>
+            <span style={{ fontFamily: mono, fontSize: 18, fontWeight: 700, letterSpacing: '0.18em', color: 'var(--color-brand)' }}>{task.admissionCode}</span>
+            <Button variant="outline" size="sm" onClick={() => addToast({ type: 'info', title: '（演示）准入码已复制', description: '原型不访问剪贴板，请手动记录。' })}>复制</Button>
+          </div>
+        )}
       </div>
 
       {/* 已驳回：按项退回（新口径）显示驳回统计；存量旧数据回退整单原因 */}
@@ -396,7 +487,7 @@ function TaskWorkspace({
           </div>
         </div>
       ))}
-      {/* 其余终态原因横幅（已撤回、已失效、已撤销必须显示原因，并禁用材料提交） */}
+      {/* 终态原因横幅（已撤回必须显示原因，并禁用材料提交；已驳回走按项结论横幅） */}
       {CLOSED_REASON_OF[task.status] && (
         <div style={{ padding: '14px 16px', borderRadius: 8, background: '#F3F4F6', border: '1px solid #E5E7EB' }}>
           <div style={{ fontSize: 'var(--fs-13)', color: '#374151' }}>
@@ -412,7 +503,7 @@ function TaskWorkspace({
       )}
       {task.status === '已准入' && (
         <div style={{ padding: '12px 16px', borderRadius: 8, background: '#E6F5ED', border: '1px solid #C8E9D6', fontSize: 'var(--fs-13)', color: '#248A5A' }}>
-          已于 {task.approvedAt} 由 {task.reviewedBy} 审核通过，有效期 {task.effectiveFrom} ~ {task.effectiveTo}。
+          已于 {task.approvedAt} 由 {task.reviewedBy} 审核通过，已准入（长期有效，不设有效期起止）。
         </div>
       )}
 
@@ -623,17 +714,13 @@ function TaskWorkspace({
   );
 }
 
-/** 终态原因字段映射（已撤回/已失效/已撤销 必须显示原因；已驳回走按项结论横幅，存量旧数据在横幅内回退整单原因） */
+/** 终态原因字段映射（已撤回显示原因；已驳回走按项结论横幅，存量旧数据在横幅内回退整单原因） */
 const CLOSED_REASON_OF: Partial<Record<string, (r: VendorAccessRecord) => string>> = {
   已撤回: (r) => r.withdrawalReason ?? '',
-  已失效: (r) => r.invalidationReason ?? '',
-  已撤销: (r) => r.revocationReason ?? '',
 };
 
 const CLOSED_LABEL_OF: Record<string, string> = {
   已撤回: '药厂已撤回该任务',
-  已失效: '准入已失效',
-  已撤销: '药厂已撤销准入',
 };
 
 function closedReasonText(task: VendorAccessRecord): string {

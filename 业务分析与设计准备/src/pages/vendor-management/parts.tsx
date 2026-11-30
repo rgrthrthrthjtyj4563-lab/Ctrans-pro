@@ -10,7 +10,6 @@ import { useState, type CSSProperties } from 'react';
 import { KeyRound } from 'lucide-react';
 import { Button } from '../../components/Button';
 import { Modal } from '../../components/Modal';
-import { Field } from '../complianceUi';
 import type { ToastMessage } from '../../components/Toast';
 import type { PharmaAccessTemplate } from '../../types';
 import { PROVIDER_USCC_OF_ORG, templateVersionLabel, useVendorAccess, type VendorAccessOpResult } from '../../context/VendorAccessContext';
@@ -156,17 +155,18 @@ export function ComposeTaskModal({
     );
   }
 
-  // 确认段
+  // 确认段（文档 4.4：所选模板的分组和审查项预览 + 绑定方式说明；此步尚未创建任务，可返回重选）
   if (stage === 1) {
+    const groups = [...new Set((selectedTemplate?.items ?? []).map((i) => i.group))];
     return (
       <Modal
         open
         title="确认创建准入任务"
         onClose={() => setStage(0)}
-        width={480}
+        width={600}
         footer={
           <>
-            <Button variant="outline" onClick={() => setStage(0)}>返回修改</Button>
+            <Button variant="outline" onClick={() => setStage(0)}>返回重选</Button>
             <Button variant="primary" onClick={handleCreate}>确认创建</Button>
           </>
         }
@@ -182,20 +182,46 @@ export function ComposeTaskModal({
             </div>
           ))}
         </div>
-        <div style={{ marginTop: 10, fontSize: 'var(--fs-12)', color: 'var(--color-text-2)' }}>
-          创建后生成一次性准入码，请通过线下渠道提供给意向服务商。
+        {/* 分组和审查项预览 */}
+        <div style={{ marginTop: 12 }}>
+          <div style={{ fontSize: 'var(--fs-13)', fontWeight: 600, marginBottom: 8 }}>审查项预览（共 {selectedTemplate?.items.length ?? 0} 项）</div>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+            {groups.map((g) => {
+              const gi = (selectedTemplate?.items ?? []).filter((i) => i.group === g);
+              return (
+                <div key={g} style={{ border: '1px solid var(--color-border)', borderRadius: 8, overflow: 'hidden' }}>
+                  <div style={{ padding: '7px 12px', background: '#F9FAFB', fontSize: 'var(--fs-12)', fontWeight: 700, color: 'var(--color-text-1)', borderBottom: '1px solid var(--color-border)', borderLeft: '3px solid var(--color-brand)' }}>
+                    {g} <span style={{ fontWeight: 400, color: 'var(--color-text-3)' }}>（{gi.length} 项 · 必传 {gi.filter((i) => i.required).length} 项）</span>
+                  </div>
+                  <div style={{ padding: '8px 12px', display: 'flex', flexDirection: 'column', gap: 5 }}>
+                    {gi.map((i) => (
+                      <div key={i.key} style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 'var(--fs-12)' }}>
+                        <span style={{ color: i.required ? '#C73A3A' : '#98A2B3', fontWeight: 600, width: 26, flexShrink: 0 }}>{i.required ? '必传' : '选传'}</span>
+                        <span style={{ color: 'var(--color-text-1)' }}>{i.name}</span>
+                        <span style={{ fontSize: 'var(--fs-11)', color: '#98A2B3' }}>{i.kind === 'image' ? `图片类（至少 ${i.minCount ?? 1} 张）` : i.kind === 'checklist' ? '核查（仅审核方）' : '文件类'}</span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+        {/* 绑定方式说明 */}
+        <div style={{ marginTop: 12, padding: '10px 14px', borderRadius: 8, background: '#F9FAFB', border: '1px solid var(--color-border)', fontSize: 'var(--fs-12)', color: 'var(--color-text-2)', lineHeight: 1.8 }}>
+          <strong>绑定方式：</strong>创建后生成一次性准入码，请通过<strong>线下渠道</strong>（电话/微信/邮件）告知意向服务商；服务商在「准入任务」输入码完成绑定后开始提交材料。此步尚未创建任务，可返回重选模板。
         </div>
       </Modal>
     );
   }
 
-  // 选择段
+  // 选择段（文档 4.4：模板卡片单选，只有「启用中」的模板可选，停用的变灰并标注「已停用，不可选用」）
   return (
     <Modal
       open
       title="发起准入审核"
       onClose={onClose}
-      width={560}
+      width={600}
       footer={
         <>
           <Button variant="outline" onClick={onClose}>取消</Button>
@@ -204,19 +230,43 @@ export function ComposeTaskModal({
       }
     >
       <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-        <Field label="材料模板" required>
-          <select value={templateId} onChange={(e) => { setTemplateId(e.target.value); if (error) setError(''); }} style={modalInputStyle}>
-            <option value="">请选择模板…</option>
-            {templates.map((t) => (
-              <option key={t.id} value={t.id}>
-                {t.name}（{templateVersionLabel(t)} · {t.items.length} 项{t.enabled ? ' · 启用中' : ''}）
-              </option>
-            ))}
-          </select>
-          <div style={{ marginTop: 6, fontSize: 'var(--fs-11)', color: 'var(--color-text-3)' }}>
-            按任务创建时点的模板版本执行；模板维护在本页「准入模板」入口。
+        <div>
+          <div style={{ fontSize: 'var(--fs-13)', fontWeight: 600, marginBottom: 8 }}>材料模板 <span style={{ color: '#C73A3A' }}>*</span></div>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(250px, 1fr))', gap: 10 }}>
+            {templates.map((t) => {
+              const selected = t.id === templateId;
+              const usable = t.enabled;
+              return (
+                <button
+                  key={t.id}
+                  type="button"
+                  disabled={!usable}
+                  onClick={() => { if (usable) { setTemplateId(t.id); if (error) setError(''); } }}
+                  style={{
+                    position: 'relative', textAlign: 'left', padding: '12px 14px', borderRadius: 8, cursor: usable ? 'pointer' : 'not-allowed',
+                    border: selected ? '1.5px solid var(--color-brand)' : '1px solid var(--color-border)',
+                    background: selected ? 'var(--color-brand-subtle)' : '#fff',
+                    opacity: usable ? 1 : 0.6,
+                  }}
+                >
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                    <span style={{ fontSize: 'var(--fs-13)', fontWeight: 700, color: 'var(--color-text-1)' }}>{t.name}</span>
+                    <span style={{ fontFamily: mono, fontSize: 'var(--fs-11)', color: 'var(--color-brand)', fontWeight: 600 }}>{templateVersionLabel(t)}</span>
+                  </div>
+                  <div style={{ marginTop: 5, fontSize: 'var(--fs-11)', color: 'var(--color-text-3)' }}>
+                    {t.items.length} 项（必传 {t.items.filter((i) => i.required).length} 项）
+                  </div>
+                  {!usable && (
+                    <div style={{ marginTop: 5, fontSize: 'var(--fs-11)', fontWeight: 600, color: '#98A2B3' }}>已停用，不可选用</div>
+                  )}
+                </button>
+              );
+            })}
           </div>
-        </Field>
+          <div style={{ marginTop: 8, fontSize: 'var(--fs-11)', color: 'var(--color-text-3)' }}>
+            只有「启用中」的模板可选；按任务创建时点的模板版本执行，模板维护在本页「准入模板」入口。
+          </div>
+        </div>
 
         {selectedTemplate && (
           <div style={{ padding: '10px 14px', borderRadius: 8, background: 'var(--color-brand-subtle)', fontSize: 'var(--fs-12)', color: 'var(--color-brand)' }}>

@@ -11,6 +11,7 @@ import {
   useTaskData,
 } from "../../context/TaskDataContext"
 import { usePermission } from "../../context/PermissionContext"
+import { useProductNames } from "../../hooks/useProductNames"
 import { membershipsOfUser, membershipActive } from "../../data/cooperationModel"
 import { reconStatusDisplay, taskStatusDisplay } from "../../constants"
 import { validBills } from "../../domain/taskV4"
@@ -78,6 +79,8 @@ export function TaskDetailV5({
   // ── A11 在途旧单接手/改派（2026-11 §2）：服务商管理员转移失效经办人的未办待办 ──
   const { takeoverWorkload } = useTaskData()
   const { principal, users } = usePermission()
+  // 品种名称统一口径：详情里的品种显示「完整通用名（商品名）」；数据里的品种键不变
+  const productNames = useProductNames()
   /** 本服务商有效成员名单：接手候选 + 经办人失效判定（冻结/离职/移除后即失效） */
   const providerActiveSpecialists = useMemo(() => {
     const names: string[] = []
@@ -529,7 +532,7 @@ export function TaskDetailV5({
                   <Info label="任务编号" value={task.taskNo} />
                   <Info
                     label="品种"
-                    value={<CompactValue items={task.varieties} />}
+                    value={<CompactValue items={task.varieties.map(productNames.of)} />}
                   />
                   <Info label="服务提供方" value={task.provider} />
                   <Info
@@ -666,7 +669,7 @@ export function TaskDetailV5({
                                 {s.questions.length} 道题
                               </span>
                             </td>
-                            <td style={td}>{s.variety}</td>
+                            <td style={td}>{productNames.of(s.variety)}</td>
                             <td style={td}>
                               {s.schemeName}
                               <span
@@ -861,7 +864,7 @@ export function TaskDetailV5({
                           </div>
                         </td>
                         <td style={td}>
-                          <CompactValue items={g.varieties} />
+                          <CompactValue items={g.varieties.map(productNames.of)} />
                         </td>
                         <td style={td}>
                           <CompactValue items={g.regions} />
@@ -939,7 +942,7 @@ export function TaskDetailV5({
                               </div>
                             </td>
                             <td style={td}>
-                              <CompactValue items={group.varieties} />
+                              <CompactValue items={group.varieties.map(productNames.of)} />
                             </td>
                             <td style={td}>
                               <CompactValue items={group.regions} />

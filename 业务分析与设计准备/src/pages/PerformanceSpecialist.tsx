@@ -14,6 +14,8 @@ import { PageHeader } from "../components/PageHeader"
 import { EmptyState } from "../components/EmptyState"
 import { NO_BIZ_SCOPE_TITLE, noBizScopeDescription, regionNamesInScope, useServingScope } from '../hooks/useServingBizScope';
 import { NO_REGION_SCOPE_TITLE, NO_REGION_SCOPE_DESCRIPTION, usePharmaRegionScope } from '../hooks/usePharmaRegionScope';
+import { useProductNames } from '../hooks/useProductNames';
+import { ProductText } from '../components/ProductText';
 import { FilterBar } from "../components/FilterBar"
 import { Button } from "../components/Button"
 import { StatusTag, Tag } from "../components/StatusTag"
@@ -130,6 +132,8 @@ export function PerformanceSpecialist({ addToast }: Props) {
   const records = getRecords()
   const { tasks } = useTaskData()
   const { principal, can } = usePermission()
+  // 品种名称统一口径：列表与筛选用「完整通用名（商品名）」显示；记录里的品种键不变
+  const productNames = useProductNames()
 
   const [filters, setFilters] = useState<Record<string, string>>({})
   const [applied, setApplied] = useState<Record<string, string>>({})
@@ -296,12 +300,14 @@ export function PerformanceSpecialist({ addToast }: Props) {
   const monthOptions = Array.from(new Set(sessionFiltered.map((r) => r.month))).sort().reverse()
   const chainOptions = Array.from(new Set(sessionFiltered.map((r) => r.chain)))
   const statusOptions = Array.from(new Set(sessionFiltered.map((r) => r.status)))
-  const opt = (vals: string[]) => [{ value: "", label: "全部" }, ...vals.map((v) => ({ value: v, label: v }))]
+  // 筛选值仍是记录里的品种名称；「品种」下拉文字用统一显示名
+  const opt = (vals: string[], labelOf?: (v: string) => string) =>
+    [{ value: "", label: "全部" }, ...vals.map((v) => ({ value: v, label: labelOf?.(v) ?? v }))]
   const filterFields = [
     { id: "provider", label: "服务提供商", type: "select" as const, options: opt(providerOptions) },
     { id: "group", label: "工作组", type: "select" as const, options: opt(groupOptions) },
     { id: "specialist", label: "服务专员", type: "select" as const, options: opt(specialists) },
-    { id: "variety", label: "品种", type: "select" as const, options: opt(varietyOptions) },
+    { id: "variety", label: "品种", type: "select" as const, options: opt(varietyOptions, productNames.of) },
     { id: "chain", label: "流程类型", type: "select" as const, options: opt(chainOptions) },
     { id: "status", label: "状态", type: "select" as const, options: opt(statusOptions) },
     { id: "month", label: "考核月份", type: "select" as const, options: opt(monthOptions) },
@@ -528,7 +534,7 @@ export function PerformanceSpecialist({ addToast }: Props) {
                     <td style={td}>
                       {r.group ?? <span style={{ color: "#667085" }}>—（直达）</span>}
                     </td>
-                    <td style={td}>{r.variety}</td>
+                    <td style={td}><ProductText name={r.variety} fallback="—" /></td>
                     <td style={td}>
                       {r.specialist}
                       <span style={{ display: "block", fontSize: 11, color: "#667085", ...mono }}>{r.username}</span>

@@ -3,6 +3,7 @@ import { RefreshCw } from "lucide-react"
 import { Button } from "../../components/Button"
 import { Modal } from "../../components/Modal"
 import { formatCNY, remainingOfTask } from "../../context/TaskDataContext"
+import { useProductNames } from "../../hooks/useProductNames"
 import { CNY_SYMBOL, formatCNYUpper } from "../../constants"
 import type { SettlementLine, Task } from "../../types"
 import { SETTLEMENT_DECLARATION_TEXT, SETTLEMENT_DECLARATION_VERSION } from "../../types"
@@ -35,6 +36,8 @@ export function ConfirmBillModal({
 }) {
   const bill = task?.settlements.find((b) => !b.confirmed && !b.voided)
   const [lines, setLines] = useState<SettlementLine[]>([])
+  // 品种名称统一口径（显示用「完整通用名（商品名）」，数据里的品种键不变）
+  const productNames = useProductNames()
   const [declared, setDeclared] = useState(false)
   useEffect(() => {
     if (bill) {
@@ -260,7 +263,7 @@ export function ConfirmBillModal({
                     {i + 1}
                   </td>
                   <td style={{ ...cellTd, fontWeight: 600, width: 160 }}>
-                    {l.variety}
+                    {productNames.of(l.variety)}
                   </td>
                   <td style={{ ...cellTd, width: 120, color: "#64748B" }}>
                     {l.serviceType}

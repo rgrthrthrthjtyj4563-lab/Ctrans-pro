@@ -40,6 +40,7 @@ import {
   type SummaryState,
 } from './exportDrawerModel';
 import { ComboSelect } from './ComboSelect';
+import { useProductNames } from '../../hooks/useProductNames';
 import { PeriodRangePicker } from './PeriodRangePicker';
 import './export-report-drawer.css';
 
@@ -198,6 +199,8 @@ export function ExportReportDrawer({
   const timersRef = useRef<number[]>([]);
 
   const bills = useMemo(() => listSelectableBills(dataCtx), [dataCtx]);
+  // 品种名称统一口径：选项与摘要显示「完整通用名（商品名）」；条件值仍用业务数据里的品种名称
+  const productNames = useProductNames();
   const selectedBill: SelectableBill | null =
     bills.find((b) => b.billId === selectedBillId) ?? null;
 
@@ -481,8 +484,9 @@ export function ExportReportDrawer({
           : provider || '全部授权服务提供方'
         : (bill?.provider ?? '');
       // 范围标签只保留实际筛选值（「全部…」占位与模式标签由列表另行展示，避免重复）
+      // 范围标签里的品种显示统一显示名（请求 / 台账里保存的条件值不变，仍是品种名称）
       const scopeTags = isCombo
-        ? [isProviderSession ? '本企业' : provider, workgroup, variety, specialist].filter(
+        ? [isProviderSession ? '本企业' : provider, workgroup, variety ? productNames.of(variety) : '', specialist].filter(
             (v) => v && !v.startsWith('全部'),
           )
         : [];
@@ -648,7 +652,7 @@ export function ExportReportDrawer({
                                 <strong>{bill.billNo}</strong>
                                 <small>
                                   {bill.provider} · {monthLabel(bill.serviceMonth) || bill.servicePeriod} ·{' '}
-                                  {bill.varietyLabel}
+                                  {productNames.inText(bill.varietyLabel)}
                                 </small>
                               </span>
                             </button>
@@ -667,7 +671,7 @@ export function ExportReportDrawer({
                     <div className="bxr-detail-pair">
                       <div>
                         <span>品种</span>
-                        <strong>{selectedBill.varietyLabel}</strong>
+                        <strong>{productNames.inText(selectedBill.varietyLabel)}</strong>
                       </div>
                       <div>
                         <span>结算周期</span>
@@ -745,7 +749,7 @@ export function ExportReportDrawer({
                       disabled={submitting}
                       options={[
                         { value: ALL_VARIETY, label: '全部品种' },
-                        ...pools.varieties.map((v) => ({ value: v, label: v })),
+                        ...pools.varieties.map((v) => ({ value: v, label: productNames.of(v) })),
                       ]}
                       onChange={(v) => {
                         setVariety(v);
@@ -920,7 +924,9 @@ export function ExportReportDrawer({
                               ? '本企业'
                               : activeSummary.appliedConditions.provider || '全部授权服务提供方',
                             activeSummary.appliedConditions.workgroup || '全部工作组',
-                            activeSummary.appliedConditions.variety || '全部品种',
+                            activeSummary.appliedConditions.variety
+                              ? productNames.inText(activeSummary.appliedConditions.variety)
+                              : '全部品种',
                             activeSummary.appliedConditions.specialist || '全部服务专员',
                           ]
                         : []
