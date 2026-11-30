@@ -1432,7 +1432,8 @@ export interface EligibilityResult {
  * 待领取 →(服务商输准入码)→ 待服务商提交 →(服务商提交)→ 审核中 →(全部项通过)→ 已准入
  *                                                        └→(存在驳回项)→ 已驳回（非终态）
  * 已驳回 →(服务商仅修改驳回项后重新提交)→ 审核中（通过项结论保留、驳回项复审）
- * 待领取/待服务商提交/审核中 →(撤回任务)→ 已撤回；已准入 → 已失效 / 已撤销（UI 暂无入口）
+ * 待领取/待服务商提交/审核中 →(撤回任务)→ 已撤回
+ * 2026-11-30 准入管理口径：准入不设有效期起止，通过后长期有效（已失效/已撤销随有效期概念一并取消）；
  * 准入码一次性（发起即失效，重新生成则旧码作废）；彻底终止流程走撤回任务。
  */
 export type VendorAccessStatus =
@@ -1442,8 +1443,6 @@ export type VendorAccessStatus =
   | "已准入"
   | "已驳回"
   | "已撤回"
-  | "已失效"
-  | "已撤销"
 
 /** 项级审核结论（key=快照项 key；通过项重提时锁定，驳回项须修改后重新提交） */
 export interface AccessItemVerdict {
@@ -1461,10 +1460,8 @@ export interface VendorAccessHistory {
     | "通过"
     | "驳回"
     | "撤回"
-    | "续期"
-    | "失效"
-    | "撤销"
     | "重新生成码"
+    | "模板升级"
   operator: string
   /** 展示值（新口径：药厂侧身份统一「企业管理员 · 部门」，部门不是角色） */
   role: "服务提供商" | "企业管理员 · 合规部" | "药厂合规部门"
@@ -1580,17 +1577,11 @@ export interface VendorAccessRecord {
   reviewedBy?: string
   /** 准入通过时间 */
   approvedAt?: string
-  /** 准入有效期（已准入状态展示；续期更新 effectiveTo） */
-  effectiveFrom?: string
-  effectiveTo?: string
+  // 2026-11-30 准入管理口径：准入不设有效期起止，通过后长期有效（无 effectiveFrom/effectiveTo）
   /** 整单驳回原因（2026-10-16 前旧数据存量兼容展示；新审核走 itemVerdicts 逐项原因） */
   rejectionReason?: string
   /** 撤回原因（选填） */
   withdrawalReason?: string
-  /** 撤销准入原因（必填） */
-  revocationReason?: string
-  /** 失效原因（失效管理必填） */
-  invalidationReason?: string
   /** 任务创建人（药厂侧操作人） */
   createdBy?: string
   history: VendorAccessHistory[]

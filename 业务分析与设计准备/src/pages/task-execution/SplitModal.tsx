@@ -4,6 +4,7 @@ import { Tag } from "../../components/StatusTag"
 import { Modal } from "../../components/Modal"
 import { formatCNY } from "../../context/TaskDataContext"
 import { workGroupMembers, SERVICE_DAILY_CAPACITY } from "../../data/mockData"
+import { useProductNames } from "../../hooks/useProductNames"
 import type { ServiceItem, Task, WorkgroupSplit } from "../../types"
 import type { ToastMessage } from "../../components/Toast"
 import { Banner, ChipSelect, inputStyle, td, th } from "./shared"
@@ -54,6 +55,8 @@ function WorkloadForecast({
   memberText?: string
 }) {
   const members = memberCount ?? workGroupMembers[group.workGroup] ?? 0
+  // 品种名称统一口径（显示用「完整通用名（商品名）」，数据里的品种键不变）
+  const productNames = useProductNames()
   const rows = task.serviceItems
     .filter(
       (i) =>
@@ -161,7 +164,7 @@ function WorkloadForecast({
                     fontSize: "var(--fs-11)",
                   }}
                 >
-                  {r.item.variety} · {r.item.region}
+                  {productNames.of(r.item.variety)} · {r.item.region}
                 </span>
               </td>
               <td
@@ -225,6 +228,8 @@ export function SplitModal({
   const [groups, setGroups] = useState<GroupDraft[]>([])
   const [active, setActive] = useState<string | null>(null)
   const [search, setSearch] = useState("")
+  // 品种名称统一口径（显示用「完整通用名（商品名）」，数据里的品种键不变）
+  const productNames = useProductNames()
   useEffect(() => {
     if (!task) {
       setGroups([])
@@ -921,6 +926,7 @@ export function SplitModal({
                   </div>
                   <ChipSelect
                     options={task.varieties}
+                    labelOf={productNames.of}
                     value={activeGroup.varieties}
                     onChange={(v) => patchDims(gi, { varieties: v })}
                   />
@@ -1010,7 +1016,7 @@ export function SplitModal({
                                   fontSize: "var(--fs-12)",
                                 }}
                               >
-                                {item.variety}
+                                {productNames.of(item.variety)}
                               </td>
                               <td
                                 style={{

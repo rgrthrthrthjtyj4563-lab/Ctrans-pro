@@ -9,6 +9,7 @@ import { ChevronLeft, ChevronRight } from "lucide-react"
 import { Modal } from "../components/Modal"
 import { Button } from "../components/Button"
 import { formatCNY } from "../constants"
+import { ProductText, ProductTextList } from "../components/ProductText"
 import { usePerfSettings, getEvalDimensions } from "../data/performanceData"
 import type { Task } from "../types"
 import {
@@ -499,7 +500,7 @@ export function DirectAssessmentModal({
                     <tr key={item.key}>
                       <th scope="row">
                         <span aria-hidden="true" className={`dpa-dot${item.itemName === "医院拜访" ? " day" : ""}`} />
-                        {item.variety} · {item.itemName}（{item.region}）
+                        <ProductText name={item.variety} fallback="—" /> · {item.itemName}（{item.region}）
                       </th>
                       <td className="num">
                         {item.count} {item.unit}
@@ -761,7 +762,7 @@ export function DirectSourcesModal({
       }
     >
       <div style={{ fontSize: 12.5, color: "#667085", marginBottom: 10 }}>
-        {record.taskNo} · {record.serviceMonth} · {record.varietyNames.join("、")} · {record.regionNames.join("、")}
+        {record.taskNo} · {record.serviceMonth} · <ProductTextList names={record.varietyNames} /> · {record.regionNames.join("、")}
       </div>
       <table style={{ width: "100%", borderCollapse: "collapse" }}>
         <thead>
@@ -789,7 +790,7 @@ export function DirectSourcesModal({
           {record.items.map((item) => (
             <tr key={item.key}>
               <td style={{ padding: "10px", fontSize: "var(--fs-13)", borderBottom: "1px solid #F3F4F6" }}>
-                {item.variety} · {item.itemName}
+                <ProductText name={item.variety} fallback="—" /> · {item.itemName}
                 <span style={{ display: "block", fontSize: 11, color: "#667085" }}>{item.region}</span>
               </td>
               <td style={{ ...sourceNumTd }}>
@@ -885,7 +886,7 @@ export function DirectSourceItemsModal({
       }
     >
       <div style={{ fontSize: 12.5, color: "#667085", marginBottom: 10 }}>
-        {record.taskNo} · {record.serviceMonth} · {record.specialist} · {item.variety} · {item.region}
+        {record.taskNo} · {record.serviceMonth} · {record.specialist} · <ProductText name={item.variety} fallback="—" /> · {item.region}
       </div>
       {result.gapNote && (
         <p style={{ fontSize: 12, color: "#674711", background: "#FBF2DF", borderRadius: 6, padding: "8px 12px", margin: "0 0 10px" }}>
@@ -1033,7 +1034,7 @@ export function DirectRecordModal({
           {active ? ` · 绩效比 ${ratioText(active.ratio)}` : ""}
         </span>
         <span style={{ color: "#667085", fontSize: 12 }}>
-          {record.taskNo} · {record.serviceMonth} · {record.varietyNames.join("、")} · {record.regionNames.join("、")}
+          {record.taskNo} · {record.serviceMonth} · <ProductTextList names={record.varietyNames} /> · {record.regionNames.join("、")}
         </span>
       </div>
       {locked && (

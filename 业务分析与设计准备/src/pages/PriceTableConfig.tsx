@@ -1,8 +1,11 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useMemo, useRef } from 'react';
 import type { Role } from '../types';
 import type { ToastMessage } from '../components/Toast';
 import { markPriceConfigStarted } from '../components/StartupGuide';
+import { stableIdOfName } from '../data/productCatalog';
+import { useProductNames } from '../hooks/useProductNames';
 import { mountPriceTableV2 } from './price-table/controller';
+import { toPriceProducts } from './price-table/productBinding';
 import './price-table/priceTableV2.css';
 
 interface Props {
@@ -13,14 +16,20 @@ interface Props {
 /**
  * 价目表配置页（完整复刻「统一价目表维护原型 · 强兜底方案A版」）
  * 保持与宿主 App.tsx 一致的导出签名，页面内自闭环、样式严格作用域隔离在 .pt-v2-root 内。
+ * 适用品种取品种档案的统一口径（稳定 ID + 完整通用名（商品名）），不再使用页面自带的名称清单。
  */
 export function PriceTableConfig(_props: Props) {
   const rootRef = useRef<HTMLDivElement>(null);
+  const { catalog } = useProductNames();
+  const products = useMemo(() => toPriceProducts(catalog), [catalog]);
 
   useEffect(() => {
     const el = rootRef.current;
     if (!el) return;
     const instance = mountPriceTableV2(el, {
+      products,
+      // 旧版按名称保存的绑定：唯一命中才迁移成稳定 ID，歧义 / 未知保留原值待核对
+      stableIdOfName: (name) => stableIdOfName(name, catalog),
       onConfigMutated: () => {
         markPriceConfigStarted();
       },
@@ -28,7 +37,7 @@ export function PriceTableConfig(_props: Props) {
     return () => {
       instance.destroy();
     };
-  }, []);
+  }, [products, catalog]);
 
   return (
     <div ref={rootRef} className="pt-v2-root">

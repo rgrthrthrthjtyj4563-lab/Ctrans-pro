@@ -16,7 +16,6 @@ import { ConfirmDialog } from '../components/ConfirmDialog';
 import { StatusTag } from '../components/StatusTag';
 import type { MultiSelectOption } from '../components/MultiSelect';
 import { usePermission } from '../context/PermissionContext';
-import { useTaskData } from '../context/TaskDataContext';
 import {
   authorizationsOfRelationship,
   businessAuthRuntimeStatus,
@@ -29,7 +28,11 @@ import {
   updateBusinessAuth,
   type BusinessAuthorization as BusinessAuthRecord,
 } from '../data/cooperationModel';
-import type { Variety } from '../types';
+import {
+  legacyAuthKeyOf,
+  productOptionLabel,
+} from '../data/productCatalog';
+import { useProductNames } from '../hooks/useProductNames';
 import type { ToastMessage } from '../components/Toast';
 import { inputStyle, tdStyle, thStyle } from './permUi';
 import {
@@ -69,14 +72,44 @@ function varietyAuthsOf(relationshipId: string): BusinessAuthRecord[] {
   return authorizationsOfRelationship(relationshipId).filter((a) => a.kind === 'variety');
 }
 
-/** 授权记录按通用名存品种（任务链以 tradeName 前缀匹配）；商品名与通用名不同时用商品名 */
-function authNameOf(variety: Variety): string {
-  return variety.tradeName.startsWith(variety.genericName) ? variety.genericName : variety.tradeName;
+/**
+ * 授权品种登记键的候选项：显示名走统一口径（完整通用名（商品名）），保存值仍是既有的名称登记键
+ * （任务链按它匹配）。名称无法唯一落到一个键上的品种 —— 仅演示数据未进入授权 / 任务链档案、
+ * 或与另一款药登记同名 —— 置灰并写明原因，不代选，避免授权扩大到另一款药。
+ */
+function buildVarietyOptions(
+  products: ReturnType<typeof useProductNames>['catalog']['products'],
+  catalog: ReturnType<typeof useProductNames>['catalog'],
+  baseIds: ReadonlySet<string>,
+): MultiSelectOption[] {
+  const keyOwners = new Map<string, number>();
+  products.forEach((p) => {
+    const key = legacyAuthKeyOf(p, baseIds);
+    if (key) keyOwners.set(key, (keyOwners.get(key) ?? 0) + 1);
+  });
+  return products.map((p) => {
+    const key = legacyAuthKeyOf(p, baseIds);
+    const sameKey = key ? (keyOwners.get(key) ?? 0) > 1 : false;
+    const disabled = !key || sameKey;
+    const note = !key
+      ? '未进入授权 / 任务链档案，暂不可登记'
+      : sameKey
+        ? `与另一款药登记同名「${key}」，按名称登记无法区分，暂不可单独授权`
+        : undefined;
+    return {
+      value: key ?? p.id,
+      label: productOptionLabel(p, catalog),
+      disabled,
+      note,
+      keywords: p.specs.flatMap((s) => [s.spec ?? '', s.approvalNo ?? '']).filter(Boolean),
+    };
+  });
 }
 
 export function BusinessAuthorization({ addToast, focusProviderTenantId }: Props) {
   const { principal, can, previewReadOnly, logAudit } = usePermission();
-  const { varieties } = useTaskData();
+  const names = useProductNames();
+  const baseIds = useMemo(() => new Set(names.archive.map((v) => v.id)), [names.archive]);
   const pharmaTenantId = principal.realm === 'TENANT' ? principal.tenantId : '';
   const pharmaName = principal.realm === 'TENANT' ? principal.tenantName : '';
 
@@ -134,30 +167,23 @@ export function BusinessAuthorization({ addToast, focusProviderTenantId }: Props
     a.lineRegions && a.lineRegions.length > 0 ? a.lineRegions : relRegions;
 
   const filteredAuths = useMemo(() => {
-    const kw = (applied.kw ?? '').trim().toLowerCase();
+    const kw = (applied.kw ?? '').trim();
     return relAuths.filter((a) => {
       if (applied.status && businessAuthRuntimeStatus(a) !== applied.status) return false;
       if (!kw) return true;
-      return `${a.items.join(' ')} ${regionsOf(a).join(' ')}`.toLowerCase().includes(kw);
+      // 关键词同时匹配品种的通用名 / 商品名 / 批准文号与区域
+      return a.items.some((item) => names.match(item, kw)) || regionsOf(a).some((r) => r.toLowerCase().includes(kw.toLowerCase()));
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [relAuths, applied, relRegions]);
+  }, [relAuths, applied, relRegions, names]);
 
   const activeRows = relAuths.filter((a) => businessAuthRuntimeStatus(a) === 'active');
   const activeVarietyCount = new Set(activeRows.flatMap((a) => a.items)).size;
   const activeRegionCount = new Set(activeRows.flatMap((a) => regionsOf(a))).size;
 
   const varietyOptions = useMemo<MultiSelectOption[]>(
-    () =>
-      varieties.map((v) => {
-        // 候选展示：通用名即商品名时只显示一次；商品名带规格时直接显示商品名；品牌名与通用名不同时两者都显示
-        const label =
-          v.tradeName === v.genericName ? v.genericName
-            : v.tradeName.startsWith(v.genericName) ? v.tradeName
-              : `${v.genericName}（${v.tradeName}）`;
-        return { value: authNameOf(v), label };
-      }),
-    [varieties],
+    () => buildVarietyOptions(names.catalog.products, names.catalog, baseIds),
+    [names.catalog, baseIds],
   );
 
   function submitGrant(input: VarietyAuthFormValue): { ok: boolean; error?: string } {
@@ -232,13 +258,19 @@ export function BusinessAuthorization({ addToast, focusProviderTenantId }: Props
     addToast({
       type: 'success',
       title: '品种授权已撤销',
-      description: `${providerName} · ${target.items.join('、')} 对应业务即时不可操作；历史记录保留。`,
+      description: `${providerName} · ${target.items.map(names.of).join('、')} 对应业务即时不可操作；历史记录保留。`,
     });
   }
 
   /** 编辑弹窗的初始值：区域名先对齐标准选项（如「陕西省」→「陕西」），对不上的补进候选 */
   const editingAuth = formTarget && formTarget !== 'create' ? formTarget : null;
   const editRegions = editingAuth ? alignRegionValues(regionsOf(editingAuth)) : null;
+  /** 历史登记键在候选里没有对应项（档案未收录 / 已撤销药厂的品种）：补进候选，保证已选项可见、可移除 */
+  const extraVarietyOptions = editingAuth
+    ? editingAuth.items
+        .filter((item) => !varietyOptions.some((o) => o.value === item))
+        .map((item) => ({ value: item, label: names.of(item), note: '历史登记名称（品种档案未收录）' }))
+    : undefined;
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', height: '100%' }}>
@@ -414,7 +446,7 @@ export function BusinessAuthorization({ addToast, focusProviderTenantId }: Props
                             return (
                               <tr key={a.id}>
                                 <td style={{ ...tdStyle, fontWeight: 500 }}>
-                                  <HoverNames label="授权品种" names={a.items} />
+                                  <HoverNames label="授权品种" names={a.items.map(names.of)} />
                                 </td>
                                 <td style={{ ...tdStyle, color: regions.length > 0 ? '#344054' : '#9CA3AF' }}>
                                   {regions.length > 0 ? <HoverNames label="授权区域" names={regions} /> : '不限'}
@@ -473,6 +505,7 @@ export function BusinessAuthorization({ addToast, focusProviderTenantId }: Props
           providerName={providerName}
           pharmaName={pharmaName}
           varietyOptions={varietyOptions}
+          extraVarietyOptions={extraVarietyOptions}
           initial={editingAuth && editRegions ? { items: editingAuth.items, lineRegions: editRegions.values } : undefined}
           extraRegionOptions={editRegions?.extraOptions}
           onClose={() => setFormTarget(null)}
@@ -486,7 +519,7 @@ export function BusinessAuthorization({ addToast, focusProviderTenantId }: Props
           open
           title="撤销品种授权"
           description={`撤销后，「${providerName}」对应品种的业务即时不可操作，历史记录保留。`}
-          impact={`授权品种：${revokeTarget.items.join('、')}`}
+          impact={`授权品种：${revokeTarget.items.map(names.of).join('、')}`}
           confirmLabel="确认撤销"
           onCancel={() => setRevokeTarget(null)}
           onConfirm={submitRevoke}

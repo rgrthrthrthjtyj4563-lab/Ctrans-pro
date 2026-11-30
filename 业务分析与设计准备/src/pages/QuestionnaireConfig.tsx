@@ -18,9 +18,19 @@ import {
 } from '../data/questionnaireStore';
 import { allProductNames, surveyPriceOf, money, usePriceTableStoreSync } from '../data/priceTableStore';
 import { downloadCsvTemplate, readQuestionnaireCsvFile } from '../data/questionnaireCsv';
+import { useProductNames } from '../hooks/useProductNames';
 
 interface Props {
   addToast: (msg: Omit<ToastMessage, 'id'>) => void;
+}
+
+// ===== 品种名称统一口径 =====
+// 计价归属的键仍是价目 store 的品种名（任务创建快照按它取价）；界面显示与搜索走品种档案：
+// 显示用「完整通用名（商品名）」，搜索同时支持通用名、商品名、规格与批准文号。
+// 档案里对不上的名称（如东方恒业的品种）保留原文本显示。
+function useProductText() {
+  const { of, match } = useProductNames();
+  return useMemo(() => ({ of, match }), [of, match]);
 }
 
 // ===== 业务常量 =====
@@ -77,9 +87,10 @@ function ProductPicker({ products, picked, onChange }: {
   const searchRef = useRef<HTMLInputElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
+  const text = useProductText();
 
   const q = query.trim().toLowerCase();
-  const filtered = q ? products.filter((p) => p.toLowerCase().includes(q)) : products;
+  const filtered = q ? products.filter((p) => text.match(p, q)) : products;
   const allSelected = picked.length === products.length && products.length > 0;
 
   const close = (restoreFocus: boolean) => {
@@ -107,7 +118,7 @@ function ProductPicker({ products, picked, onChange }: {
   }, [open]);
 
   const summary = picked.length
-    ? picked.slice(0, 2).join('、') + (picked.length > 2 ? ` 等 ${picked.length} 个品种` : '')
+    ? picked.slice(0, 2).map(text.of).join('、') + (picked.length > 2 ? ` 等 ${picked.length} 个品种` : '')
     : '请选择适用品种，可多选';
 
   return (
@@ -165,7 +176,7 @@ function ProductPicker({ products, picked, onChange }: {
             {filtered.map((p) => (
               <label key={p} style={{ display: 'flex', alignItems: 'center', gap: 10, minHeight: 38, padding: '8px 13px', fontSize: 'var(--fs-13)', cursor: 'pointer', color: picked.includes(p) ? 'var(--color-brand)' : 'inherit', background: picked.includes(p) ? 'var(--color-brand-subtle)' : undefined }}>
                 <input type="checkbox" checked={picked.includes(p)} onChange={(e) => toggle(p, e.target.checked)} />
-                {p}
+                {text.of(p)}
               </label>
             ))}
           </div>
@@ -189,6 +200,7 @@ function SchemeBindingTable({ varieties, links, audience, schemes, attempted, on
   attempted: boolean;
   onSchemeChange: (variety: string, schemeId: string) => void;
 }) {
+  const text = useProductText();
   const done = varieties.filter((v) => bindingStatus(v, links[v], audience) === 'ok').length;
   if (varieties.length === 0) {
     return (
@@ -218,10 +230,10 @@ function SchemeBindingTable({ varieties, links, audience, schemes, attempted, on
               const invalid = attempted && status !== 'ok';
               return (
                 <tr key={v} style={status === 'missingPrice' ? { background: '#FFFAF7' } : undefined}>
-                  <td style={td}><span style={{ fontWeight: 600 }}>{v}</span></td>
+                  <td style={td}><span style={{ fontWeight: 600 }}>{text.of(v)}</span></td>
                   <td style={td}>
                     <select style={{ ...inputStyle, borderColor: invalid ? '#CB8274' : undefined }}
-                      aria-label={`${v} 计价方案`} value={sid ?? ''} disabled={schemes.length === 0}
+                      aria-label={`${text.of(v)} 计价方案`} value={sid ?? ''} disabled={schemes.length === 0}
                       onChange={(e) => onSchemeChange(v, e.target.value)}>
                       <option value="" disabled>请选择计价方案</option>
                       {schemes.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
@@ -325,6 +337,7 @@ export function QuestionnaireConfig({ addToast }: Props) {
 
   useQuestionnaireStoreSync(); // 问卷库 + 计价归属共用 store（localStorage），变更联动重渲染
   usePriceTableStoreSync(); // 价格回显读价目 store，改价后摘要即时刷新
+  const text = useProductText();
   const db = listQuestionnaires();
   const products = allProductNames();
   const schemes = surveySchemes();
@@ -451,7 +464,7 @@ export function QuestionnaireConfig({ addToast }: Props) {
                   <tr key={q.code}>
                     <td style={td} className="font-mono-nums">{q.code}</td>
                     <td style={{ ...td, fontWeight: 600 }}>{q.name}</td>
-                    <td style={td}>{varieties.join('、')}</td>
+                    <td style={td}>{varieties.map(text.of).join('、')}</td>
                     <td style={td}>{q.type}</td>
                     <td style={td}>{q.audience}</td>
                     <td style={td}>
@@ -594,11 +607,12 @@ function VarietyPicker({ products, picked, onChange }: {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
   const rootRef = useRef<HTMLDivElement>(null);
+  const text = useProductText();
 
-  const filtered = products.filter((p) => p.toLowerCase().includes(query.trim().toLowerCase()));
+  const filtered = products.filter((p) => text.match(p, query));
   const allSelected = picked.length === products.length && products.length > 0;
   const summary = picked.length
-    ? picked.slice(0, 2).join('、') + (picked.length > 2 ? ` 等 ${picked.length} 个品种` : '')
+    ? picked.slice(0, 2).map(text.of).join('、') + (picked.length > 2 ? ` 等 ${picked.length} 个品种` : '')
     : '请选择品种';
 
   useEffect(() => {
@@ -640,7 +654,7 @@ function VarietyPicker({ products, picked, onChange }: {
               return (
                 <button type="button" key={p} onClick={() => toggle(p)}>
                   <span className={`qv-checkbox${checked ? ' checked' : ''}`}>{checked && <Check size={12} aria-hidden />}</span>
-                  <span>{p}</span>
+                  <span>{text.of(p)}</span>
                 </button>
               );
             })}
@@ -716,8 +730,9 @@ function ByProductPricingTable({ varieties, links, audience, schemes, onSchemeCh
   const [search, setSearch] = useState('');
   const [page, setPage] = useState(1);
   const pageSize = 5;
+  const text = useProductText();
 
-  const rows = varieties.filter((v) => v.toLowerCase().includes(search.trim().toLowerCase()));
+  const rows = varieties.filter((v) => text.match(v, search));
   const totalPages = Math.max(1, Math.ceil(rows.length / pageSize));
   const safePage = Math.min(page, totalPages);
   const pageRows = rows.slice((safePage - 1) * pageSize, safePage * pageSize);
@@ -746,9 +761,9 @@ function ByProductPricingTable({ varieties, links, audience, schemes, onSchemeCh
           const price = sid ? surveyPriceOf(v, sid, audience) : { pub: null, priv: null };
           return (
             <div className="qv-row" key={v} style={status === 'missingPrice' ? { background: '#FFFAF7' } : undefined}>
-              <span title={v}>{v}</span>
+              <span title={text.of(v)}>{text.of(v)}</span>
               <span style={{ display: 'grid', gap: 4 }}>
-                <QvSelect value={sid} invalid={status === 'noScheme'} ariaLabel={`${v} 计价方案`}
+                <QvSelect value={sid} invalid={status === 'noScheme'} ariaLabel={`${text.of(v)} 计价方案`}
                   onChange={(val) => onSchemeChange(v, val)}>
                   <option value="" disabled>请选择计价方案</option>
                   {schemes.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
@@ -923,6 +938,7 @@ function CreateModal({ products, schemes, toast, onClose, onCreate }: {
   onClose: () => void;
   onCreate: (v: { name: string; type: Questionnaire['type']; audience: Questionnaire['audience']; pricing: Record<string, string>; questions: QuestionItem[] }) => void;
 }) {
+  const text = useProductText();
   const [name, setName] = useState('');
   const [type, setType] = useState<Questionnaire['type']>('通用');
   const [audience, setAudience] = useState<Questionnaire['audience']>('医生');
@@ -982,9 +998,9 @@ function CreateModal({ products, schemes, toast, onClose, onCreate }: {
     } else {
       varieties.forEach((v) => {
         const sid = schemeOf(v);
-        if (!sid) { list.push(`${v}：请选择计价方案`); return; }
+        if (!sid) { list.push(`${text.of(v)}：请选择计价方案`); return; }
         const p = surveyPriceOf(v, sid, audience);
-        if (p.pub === null || p.priv === null) list.push(`${v}：缺少${audience}档位价格`);
+        if (p.pub === null || p.priv === null) list.push(`${text.of(v)}：缺少${audience}档位价格`);
       });
     }
     if (questions.length === 0) list.push('请导入题目或使用示例题目');
@@ -1165,11 +1181,12 @@ function PreviewModal({ q, version, onVersionChange, onClose }: {
   onVersionChange: (v: number) => void;
   onClose: () => void;
 }) {
+  const text = useProductText();
   const v = q.versions.find((x) => x.version === version) ?? q.versions[q.versions.length - 1];
   const varieties = Object.keys(q.pricing);
   return (
     <Modal open title={`预览：${q.name}`} onClose={onClose} width={640}
-      titleNote={`${q.code} · ${q.type} · ${q.audience} · ${varieties.join('、')} · ${q.status}`}>
+      titleNote={`${q.code} · ${q.type} · ${q.audience} · ${varieties.map(text.of).join('、')} · ${q.status}`}>
       <div style={{ display: 'grid', gap: 12 }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
           <span style={labelSpan}>题目版本</span>

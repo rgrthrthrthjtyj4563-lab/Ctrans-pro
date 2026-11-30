@@ -61,8 +61,8 @@ export function TemplateTab({ addToast, pharmaTenantId, pharmaName, embedded }: 
     removeGroup,
     moveItem,
   } = useVendorAccess();
-  const { can } = usePermission();
-  const canEdit = can('vendor-access', 'edit');
+  const { can, previewReadOnly } = usePermission();
+  const canEdit = can('vendor-access', 'edit') && !previewReadOnly;
 
   // 惰性初始化：首次进入且本厂无模板时，以系统默认模板初始化「默认模板」
   useEffect(() => {
@@ -660,10 +660,10 @@ function ItemEditModal({
   onSave: (item: AccessTemplateItem) => void;
 }) {
   const [kind, setKind] = useState<AccessItemKind>(init?.kind ?? 'file');
-  const [group, setGroup] = useState(init?.group ?? '证照资质');
+  const [group, setGroup] = useState(init?.group ?? '企业资质');
   const [name, setName] = useState(init?.name ?? '');
   const [required, setRequired] = useState(init?.required ?? true);
-  const [minCount, setMinCount] = useState(init?.minCount ?? 3);
+  const [minCount, setMinCount] = useState(init?.minCount ?? 2);
   const [refOn, setRefOn] = useState(!!init?.templateRef);
   const [refEnforced, setRefEnforced] = useState(init?.templateRef?.enforced ?? false);
   const [refFile, setRefFile] = useState(init?.templateRef?.fileName ?? '');
@@ -681,6 +681,8 @@ function ItemEditModal({
   function save() {
     if (!name.trim()) { setError('请填写项名称'); return; }
     if (kind === 'form-select' && options.length < 2) { setError('单选项须配置至少 2 个选项'); return; }
+    if (isImage && (minCount < 1 || minCount > 20)) { setError('最少张数须在 1-20 张'); return; }
+    if (group.trim() === '核查清单') { setError('「核查清单」分组为系统内置核查项专用，请换一个分组'); return; }
     if (refOn && !refFile.trim()) { setError('请上传参考材料文件'); return; }
     onSave({
       key: init?.key ?? `it-${Date.now().toString(36)}`,
@@ -688,8 +690,9 @@ function ItemEditModal({
       name: name.trim(),
       kind,
       required,
-      ...(isImage ? { minCount: Math.max(1, minCount) } : {}),
-      ...(isUpload && refOn ? { templateRef: { fileName: refFile.trim(), note: refNote.trim() || undefined, enforced: refEnforced } } : {}),
+      ...(isImage ? { minCount: Math.max(1, Math.min(20, minCount)) } : {}),
+      // 文档 4.7：模板参考仅文件类可挂
+      ...(kind === 'file' && refOn ? { templateRef: { fileName: refFile.trim(), note: refNote.trim() || undefined, enforced: refEnforced } } : {}),
       checkPoints: checkPoints.trim() || undefined,
       purpose: purpose.trim() || undefined,
       ...(kind === 'form-select' ? { options: [...options] } : {}),
@@ -697,7 +700,8 @@ function ItemEditModal({
     });
   }
 
-  const groupCandidates = [...new Set([...existingGroups, ...(knownGroups ?? []), '证照资质', '人员与社保', '经营场地', '制度与承诺', '财务资料', '外部核查'])];
+  // 分组候选：现有分组 + 历史分组 + 文档预置；「核查清单」为系统内置核查项专用，候选中不出现
+  const groupCandidates = [...new Set([...existingGroups, ...(knownGroups ?? []), '企业资质', '财务信息', '人员资质', '合规承诺', '质量体系'])].filter((g) => g !== '核查清单');
 
   return (
     <Modal
@@ -765,19 +769,19 @@ function ItemEditModal({
           isImage ? (
             <div style={{ border: '1px solid var(--color-border)', borderRadius: 8, padding: 12, display: 'flex', flexDirection: 'column', gap: 10 }}>
               <div style={{ fontSize: 'var(--fs-13)', fontWeight: 600 }}>图片数量</div>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 'var(--fs-13)', fontWeight: 600 }}>
-                  最少张数
-                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: 0, border: '1px solid var(--color-border-strong)', borderRadius: 6, overflow: 'hidden' }}>
-                    <button onClick={() => setMinCount((v) => Math.max(1, v - 1))} style={{ border: 'none', background: '#F9FAFB', cursor: 'pointer', padding: '5px 10px', fontSize: 'var(--fs-14)' }}>−</button>
-                    <span style={{ minWidth: 36, textAlign: 'center', fontFamily: mono, fontSize: 'var(--fs-13)' }}>{Math.max(1, minCount)}</span>
-                    <button onClick={() => setMinCount((v) => v + 1)} style={{ border: 'none', background: '#F9FAFB', cursor: 'pointer', padding: '5px 10px', fontSize: 'var(--fs-14)' }}>＋</button>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 'var(--fs-13)', fontWeight: 600 }}>
+                    最少张数
+                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 0, border: '1px solid var(--color-border-strong)', borderRadius: 6, overflow: 'hidden' }}>
+                      <button onClick={() => setMinCount((v) => Math.max(1, v - 1))} style={{ border: 'none', background: '#F9FAFB', cursor: 'pointer', padding: '5px 10px', fontSize: 'var(--fs-14)' }}>−</button>
+                      <span style={{ minWidth: 36, textAlign: 'center', fontFamily: mono, fontSize: 'var(--fs-13)' }}>{Math.max(1, minCount)}</span>
+                      <button onClick={() => setMinCount((v) => Math.min(20, v + 1))} style={{ border: 'none', background: '#F9FAFB', cursor: 'pointer', padding: '5px 10px', fontSize: 'var(--fs-14)' }}>＋</button>
+                    </span>
+                  </div>
+                  <span style={{ fontSize: 'var(--fs-12)', color: 'var(--color-text-3)' }}>
+                    1-20 张；服务商可上传一张或多张，须满足最少张数（提交时不足会被拦截）
                   </span>
                 </div>
-                <span style={{ fontSize: 'var(--fs-12)', color: 'var(--color-text-3)' }}>
-                  服务商可上传一张或多张，须满足最少张数；提交校验提示：已传 n / 至少 {Math.max(1, minCount)} 张
-                </span>
-              </div>
             </div>
           ) : (
             <div style={{ padding: '9px 12px', borderRadius: 8, background: '#F9FAFB', border: '1px solid var(--color-border)', fontSize: 'var(--fs-12)', color: 'var(--color-text-2)', lineHeight: 1.7 }}>
@@ -786,12 +790,12 @@ function ItemEditModal({
           )
         )}
 
-        {/* 参考材料（上传样例文件自动读取文件名 + 参考说明） */}
-        {isUpload && (
+        {/* 参考材料（仅文件类可挂，文档 4.7 字段表：模板参考仅文件类可挂，均为选填项） */}
+        {kind === 'file' && (
           <div style={{ border: '1px solid var(--color-border)', borderRadius: 8, padding: 12 }}>
             <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 'var(--fs-13)', fontWeight: 600 }}>
               <input type="checkbox" checked={refOn} onChange={(e) => setRefOn(e.target.checked)} style={{ accentColor: 'var(--color-brand)', width: 15, height: 15 }} />
-              挂载参考材料（上传样例文件供服务商下载）
+              挂载参考模板（选填，上传样例文件供服务商下载对照出具）
             </label>
             {refOn && (
               <div style={{ display: 'flex', flexDirection: 'column', gap: 10, marginTop: 10 }}>

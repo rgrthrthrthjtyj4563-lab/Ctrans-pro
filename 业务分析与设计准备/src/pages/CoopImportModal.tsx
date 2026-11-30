@@ -9,7 +9,6 @@ import { useMemo, useRef, useState, type CSSProperties } from 'react';
 import { FileText, Search, Upload, UserPlus } from 'lucide-react';
 import { Button } from '../components/Button';
 import { Modal } from '../components/Modal';
-import { StatusTag } from '../components/StatusTag';
 import type { ToastMessage } from '../components/Toast';
 import { usePermission } from '../context/PermissionContext';
 import { PROVIDER_USCC_OF_ORG, useVendorAccess } from '../context/VendorAccessContext';
@@ -25,11 +24,6 @@ import { Field, InfoBanner, inputStyle } from './permUi';
 
 const mono = "'JetBrains Mono', monospace";
 const INFLIGHT_ACCESS_STATUSES = ['待服务商提交', '审核中', '已驳回'];
-
-const TENANT_STATUS_LABEL: Record<string, string> = {
-  active: '正常',
-  suspended: '已暂停',
-};
 
 interface ProviderCandidate {
   orgId: string;
@@ -140,7 +134,7 @@ export function CoopImportModal({
     }
     if (provider.status !== 'active') {
       return {
-        error: `该服务商租户状态为「${TENANT_STATUS_LABEL[provider.status] ?? provider.status}」，暂不能建立合作`,
+        error: '对方平台服务已暂停，暂不能建立合作',
         relStatusLabel: '—',
       };
     }
@@ -370,7 +364,7 @@ export function CoopImportModal({
         />
 
         <InfoBanner>
-          适用于<strong>已在贵司内部系统或线下完成准入审核</strong>的服务商：直接建立生效合作，无需在平台重复提交资质材料。目标服务商须已在本系统开户且租户状态正常。
+          适用于<strong>已在贵司内部系统或线下完成准入审核</strong>的服务商：直接建立生效合作，无需在平台重复提交资质材料。目标服务商须已在本系统完成开户且平台服务正常。
         </InfoBanner>
 
         {mode === 'single' ? (
@@ -426,8 +420,23 @@ export function CoopImportModal({
                       <div style={{ fontFamily: mono }}>{singleCheck.provider.uscc}</div>
                     </div>
                     <div>
-                      <div style={{ fontSize: 'var(--fs-11)', color: 'var(--color-text-3)', marginBottom: 2 }}>租户状态</div>
-                      <div><StatusTag status={singleCheck.provider.status === 'active' ? '启用' : '已暂停'} size="sm" /></div>
+                      <div style={{ fontSize: 'var(--fs-11)', color: 'var(--color-text-3)', marginBottom: 2 }}>平台服务状态</div>
+                      <div>
+                        {singleCheck.provider.status === 'active' ? (
+                          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5, padding: '2px 6px', borderRadius: 9999, fontSize: '11px', fontWeight: 500, lineHeight: 1, backgroundColor: '#E6F5ED', color: '#248A5A' }}>
+                            <span style={{ width: 6, height: 6, borderRadius: '50%', backgroundColor: '#248A5A' }} />
+                            正常
+                          </span>
+                        ) : (
+                          <span
+                            title="对方平台服务已暂停，暂不能建立合作"
+                            style={{ display: 'inline-flex', alignItems: 'center', gap: 5, padding: '2px 6px', borderRadius: 9999, fontSize: '11px', fontWeight: 500, lineHeight: 1, backgroundColor: '#FEECEC', color: '#C73A3A', cursor: 'help' }}
+                          >
+                            <span style={{ width: 6, height: 6, borderRadius: '50%', backgroundColor: '#C73A3A' }} />
+                            异常
+                          </span>
+                        )}
+                      </div>
                     </div>
                     <div>
                       <div style={{ fontSize: 'var(--fs-11)', color: 'var(--color-text-3)', marginBottom: 2 }}>当前合作状态</div>

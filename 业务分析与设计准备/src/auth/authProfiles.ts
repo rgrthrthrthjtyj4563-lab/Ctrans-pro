@@ -90,7 +90,7 @@ export interface DemoAccountGroup {
 export const DEMO_ACCOUNT_GROUPS: DemoAccountGroup[] = [
   { key: "platform", label: "软件服务方", hint: "系统管理与开户闭环 · M8QT3ZRN" },
   { key: "pharma", label: "药厂侧 · 百益制药", hint: "E9K4P7X2" },
-  { key: "provider", label: "服务商侧", hint: "东方恒业 W6HK2T9V · 智联 F3JN7QX4" },
+  { key: "provider", label: "服务商侧", hint: "东方恒业 W6HK2T9V · 智联 F3JN7QX4 · 未准入服务商 T6KW4ZQP" },
   { key: "status", label: "登录状态与拦截演示", hint: "激活 / 冻结 / 空态" },
 ]
 
@@ -126,6 +126,8 @@ export const DEMO_ACCOUNT_HINTS: DemoAccountHint[] = [
   { userId: "u-chenwei", account: "chenwei", name: "陈伟", roleName: "服务商管理员", orgName: "东方恒业推广有限公司", group: "provider", tags: ["双企业身份", "五厂台账与授权"], enterpriseCode: "W6HK2T9V", phone: "13809120104", scene: "双企业身份：东方恒业编码登录=服务商管理员（门页可见全部 5 家合作药厂含康宁已暂停/海川已终止，角色与数据范围仍仅可新授有效合作药厂）；百益制药编码（E9K4P7X2）登录=企业管理员 · 合规部" },
   { userId: "u-liuyang", account: "liuyang", name: "刘洋", roleName: "业务主管", orgName: "西北推广一部", group: "provider", tags: ["部门负责人", "动态范围"], enterpriseCode: "F3JN7QX4", phone: "13809120105", scene: "原工作组组长迁移样本：自定义「业务主管」× 本部门及以下（动态跟随部门，调岗自动切换）；智联科技成员，用百益编码登录可演示非成员防枚举" },
   { userId: "u-yangming", account: "yangming", name: "杨明", roleName: "服务专员", orgName: "华东推广部", group: "provider", tags: ["选药厂门页·五场景", "三态体验"], enterpriseCode: "W6HK2T9V", phone: "13809120106", scene: "五卡门页：百益（服务中）/ 华康（备案待审核，可进+警告）/ 康宁（已暂停 · 仅收尾，可进收尾禁新业务）/ 海川（已终止 · 只读归档，可进只读查导）/ 泽康（业务授权撤销，禁用对照）" },
+  // 已建号但从未准入的服务商（《准入管理》：建号 ≠ 可用）——未准入登录场景的演示账号
+  { userId: "u-rt-linxiaoyun", account: "rt-linxiaoyun", name: "林晓芸", roleName: "服务商管理员", orgName: "瑞行推广服务有限公司", group: "provider", tags: ["未准入·业务拦截", "准入引导"], enterpriseCode: "T6KW4ZQP", phone: "13809120118", scene: "已建号、从未通过药厂准入（《准入管理》：建号 ≠ 可用）：登录后业务工作台是准入引导页，任务执行 / 医院拜访 / 绩效 / 导出被拦截并显示常驻横幅；在「准入任务」输入药厂给的准入码（演示码 12345678）提交材料，药厂逐项审核通过并配置品种授权后恢复正常" },
   // ── 登录状态与拦截演示 ──
   { userId: "u-hejing", account: "hejing", name: "何静", roleName: "服务专员", orgName: "华东推广部", group: "status", tags: ["待激活·首登放行", "继承部门范围"], enterpriseCode: "W6HK2T9V", phone: "13809120113", scene: "待激活新成员（华东推广部负责人）：验证码校验成功后自动激活并提示「账号已激活，欢迎加入」；业务范围=继承部门（华康·奥美拉唑·仅陕西省）" },
   { userId: "u-hanlei", account: "hanlei", name: "韩磊", roleName: "服务商管理员", orgName: "东方恒业推广有限公司", group: "status", tags: ["冻结拦截", "双企业对照"], enterpriseCode: "W6HK2T9V", phone: "13809120114", scene: "企业级成员身份冻结：东方恒业编码登录被拒（成员身份已冻结）；百益编码（E9K4P7X2）登录=企业管理员，不受影响" },

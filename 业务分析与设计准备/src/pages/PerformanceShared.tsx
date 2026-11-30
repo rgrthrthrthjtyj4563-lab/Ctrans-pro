@@ -7,6 +7,7 @@ import { Modal } from "../components/Modal"
 import { Button } from "../components/Button"
 import { Tag } from "../components/StatusTag"
 import { formatCNY, formatCNYUpper } from "../constants"
+import { ProductText } from "../components/ProductText"
 import {
   type Evaluation,
   type PerfBatch,
@@ -152,7 +153,7 @@ export function Stage1FormModal({
           flexWrap: "wrap",
         }}
       >
-        {batch.provider} → {batch.group} · {batch.variety} · {batch.month.replace("-", "年")}月 ·{" "}
+        {batch.provider} → {batch.group} · <ProductText name={batch.variety} fallback="—" /> · {batch.month.replace("-", "年")}月 ·{" "}
         {batch.chain}
         <Tag label="阶段一" color="brand" />
       </div>
@@ -298,7 +299,7 @@ export function SpecialistFormModal({
         {isStage2
           ? `${record.group} → ${record.specialist}`
           : `${record.provider} → ${record.specialist}`}{" "}
-        · {record.variety} · {record.month.replace("-", "年")}月 · 批次 {record.batchNo}
+        · <ProductText name={record.variety} fallback="—" /> · {record.month.replace("-", "年")}月 · 批次 {record.batchNo}
         <Tag label={isStage2 ? "阶段二 · 一对一" : "三级直达链 · 一对一"} color="brand" />
         {!isStage2 && <Tag label="不产生工作组记录" color="info" />}
       </div>
@@ -518,7 +519,7 @@ export function BatchDetailModal({
       <KVGrid
         rows={[
           ["考核月份", `${batch.month.replace("-", "年")}月`],
-          ["品种", batch.variety],
+          ["品种", <ProductText name={batch.variety} fallback="—" />],
           ["服务商", batch.provider],
           [
             "被评价对象",
@@ -674,7 +675,7 @@ export function SpecialistDetailModal({
       <KVGrid
         rows={[
           ["考核月份", `${record.month.replace("-", "年")}月`],
-          ["品种", record.variety],
+          ["品种", <ProductText name={record.variety} fallback="—" />],
           ["服务提供商", record.provider],
           ["被评价方", `${record.specialist}（${record.group ?? "直达"}）`],
         ]}
@@ -843,7 +844,7 @@ export function StatementModal({
           <span>
             服务提供方：<span className="red">{record.specialist}</span>（服务专员 {record.username}）
           </span>
-          <span>服 务 品 种：{record.variety}</span>
+          <span>服 务 品 种：<ProductText name={record.variety} fallback="—" /></span>
           <span>对 账 单 编 号：{record.id}</span>
         </div>
 

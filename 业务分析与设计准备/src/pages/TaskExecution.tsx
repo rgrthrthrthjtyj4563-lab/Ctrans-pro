@@ -46,6 +46,7 @@ import {
   latestValidBill,
 } from "../domain/taskV4"
 import { providers } from "../data/mockData"
+import { useProductNames, varietyNameOptions } from "../hooks/useProductNames"
 import { pendingLevelOf } from "../data/acceptanceData"
 import type { ReportFile, Task } from "../types"
 import {
@@ -81,6 +82,8 @@ export function TaskExecution({
 }: Props) {
   const ctx = useTaskData()
   const { principal } = usePermission()
+  // 品种名称统一口径：列表 / 筛选用「完整通用名（商品名）」显示；任务数据的品种键不变
+  const names = useProductNames()
   const { config: acceptCfg, packageOf: acceptPkgOf, reviewBatch: acceptReviewBatch } = useAcceptance()
   const acceptReviewer = useAcceptanceReviewer()
   // 2026-11 工作组体系下线：不再存在「无有效组长禁止下派」拦截——
@@ -507,10 +510,8 @@ export function TaskExecution({
               id: "variety",
               label: "品种",
               type: "select",
-              options: varieties.map((v) => ({
-                value: v.tradeName,
-                label: v.tradeName,
-              })),
+              // 值仍是任务数据里的品种名称；文字用统一显示名「完整通用名（商品名）」
+              options: varietyNameOptions(varieties, names),
             },
             {
               id: "provider",
@@ -662,7 +663,7 @@ export function TaskExecution({
                     >
                       <td style={td}>{t.holderPharma}</td>
                       <td style={td}>{t.provider}</td>
-                      <td style={td}>{formatCoverage(t.varieties)}</td>
+                      <td style={td}>{formatCoverage(t.varieties.map(names.of))}</td>
                       <td
                         style={{
                           ...td,

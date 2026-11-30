@@ -5,8 +5,9 @@
  * - 权限严格对齐 permissions.ts：edit=暂停/恢复/终止合作，approve=导入合作确认；
  * - 终止合作采用「影响盘点 + 强警示（思路 A）+ 手输「我已知悉」防误触」；终止后行内提供「重新发起准入」快捷入口。
  */
-import { useEffect, useMemo, useState } from 'react';
-import { Eye, KeyRound, Pause, Play, Plus, RefreshCw, ShieldX } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
+import { AlertCircle, Eye, KeyRound, Pause, Play, Plus, RefreshCw, ShieldX } from 'lucide-react';
 import { PageHeader } from '../components/PageHeader';
 import { FilterBar } from '../components/FilterBar';
 import { EmptyState } from '../components/EmptyState';
@@ -15,7 +16,7 @@ import { Modal } from '../components/Modal';
 import { StatusTag } from '../components/StatusTag';
 import { usePermission } from '../context/PermissionContext';
 import { useTaskData } from '../context/TaskDataContext';
-import { tenantLoginAllowed } from '../data/tenantRegistry';
+import { subscribeTenantRegistry, tenantLoginAllowed } from '../data/tenantRegistry';
 import {
   activeAuthSummaryOfRelationship,
   authorizationsOfRelationship,
@@ -38,6 +39,83 @@ import { CoopImportModal } from './CoopImportModal';
 
 const mono = "'JetBrains Mono', monospace";
 const TERMINATE_CONFIRM_PHRASE = '我已知悉';
+const SERVICE_PAUSED_TIP = '对方平台服务已暂停，暂无法承接业务或恢复合作';
+
+/** 对方平台服务不可用时附加在原合作状态旁的异常标签，移入即显提示气泡 */
+function PlatformAbnormalTag() {
+  const triggerRef = useRef<HTMLSpanElement | null>(null);
+  const [pos, setPos] = useState<{ left: number; top: number; placement: 'top' | 'bottom' } | null>(null);
+
+  const showTip = () => {
+    const rect = triggerRef.current?.getBoundingClientRect();
+    if (!rect) return;
+    const placeBottom = rect.top < 56;
+    setPos({
+      left: rect.left + rect.width / 2,
+      top: placeBottom ? rect.bottom + 6 : rect.top - 6,
+      placement: placeBottom ? 'bottom' : 'top',
+    });
+  };
+
+  const hideTip = () => setPos(null);
+
+  return (
+    <>
+      <span
+        ref={triggerRef}
+        tabIndex={0}
+        aria-label={SERVICE_PAUSED_TIP}
+        onMouseEnter={showTip}
+        onMouseLeave={hideTip}
+        onFocus={showTip}
+        onBlur={hideTip}
+        style={{
+          display: 'inline-flex',
+          alignItems: 'center',
+          gap: 3,
+          padding: '2px 6px',
+          borderRadius: 9999,
+          fontSize: '11px',
+          fontWeight: 500,
+          lineHeight: 1,
+          color: '#C73A3A',
+          backgroundColor: '#FEECEC',
+          border: '1px solid #F5C6C6',
+          cursor: 'help',
+          whiteSpace: 'nowrap',
+        }}
+      >
+        <AlertCircle size={11} aria-hidden />
+        异常
+      </span>
+      {pos &&
+        createPortal(
+          <div
+            role="tooltip"
+            style={{
+              position: 'fixed',
+              left: pos.left,
+              top: pos.top,
+              transform: pos.placement === 'top' ? 'translate(-50%, -100%)' : 'translate(-50%, 0)',
+              zIndex: 2000,
+              padding: '6px 10px',
+              borderRadius: 6,
+              backgroundColor: '#1F2937',
+              color: '#FFFFFF',
+              fontSize: '12px',
+              lineHeight: 1.45,
+              whiteSpace: 'nowrap',
+              boxShadow: '0 4px 12px rgba(15, 23, 42, 0.2)',
+              pointerEvents: 'none',
+            }}
+          >
+            {SERVICE_PAUSED_TIP}
+          </div>,
+          document.body,
+        )}
+    </>
+  );
+}
 
 interface Props {
   addToast: (msg: Omit<ToastMessage, 'id'>) => void;
@@ -63,11 +141,13 @@ export function PharmaCooperation({ addToast, navigate }: Props) {
 
   const [coopRev, bump] = useState(0);
   useEffect(() => subscribeCooperation(() => bump((x) => x + 1)), []);
+  const [tenantRev, bumpTenant] = useState(0);
+  useEffect(() => subscribeTenantRegistry(() => bumpTenant((x) => x + 1)), []);
 
-  // 权限键严格对齐 permissions.ts：edit = 暂停/恢复/终止合作；approve = 导入合作确认
+  // 权限键严格对齐 permissions.ts：edit = 暂停/恢复/终止合作；approve = 导入合作确认；发起准入需同时具备 create 与 approve
   const canLifecycle = can('pharma-cooperation', 'edit') && !previewReadOnly;
   const canImport = can('pharma-cooperation', 'approve') && !previewReadOnly;
-  const canReapply = can('vendor-access', 'create') && !previewReadOnly;
+  const canReapply = can('vendor-access', 'create') && can('vendor-access', 'approve') && !previewReadOnly;
 
   const [filters, setFilters] = useState<Record<string, string>>({ kw: '', status: '', source: '', authState: '' });
   const [applied, setApplied] = useState<Record<string, string>>({ kw: '', status: '', source: '', authState: '' });
@@ -86,6 +166,7 @@ export function PharmaCooperation({ addToast, navigate }: Props) {
 
   const allRows = useMemo(() => {
     void coopRev;
+    void tenantRev;
     return latestRelationshipsOfPharma(pharmaTenantId).map((rel) => {
       const providerName = tenantNameOf(rel.providerTenantId);
       const uscc = usccOfProvider(rel.providerTenantId) ?? '';
@@ -108,7 +189,7 @@ export function PharmaCooperation({ addToast, navigate }: Props) {
         lastChangedReason,
       };
     });
-  }, [pharmaTenantId, coopRev]);
+  }, [pharmaTenantId, coopRev, tenantRev]);
 
   const filteredRows = useMemo(() => {
     const kw = (applied.kw ?? '').trim().toLowerCase();
@@ -329,11 +410,9 @@ export function PharmaCooperation({ addToast, navigate }: Props) {
                           </span>
                         </td>
                         <td style={{ ...tdStyle, whiteSpace: 'nowrap' }}>
-                          <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: 3 }}>
+                          <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
                             <StatusTag status={statusLabelOf(rel.status)} size="sm" />
-                            {!tenantActive && (
-                              <span style={{ fontSize: 'var(--fs-11)', color: '#C73A3A' }}>服务商租户已停用</span>
-                            )}
+                            {rel.status !== 'terminated' && !tenantActive && <PlatformAbnormalTag />}
                           </div>
                         </td>
                         <td style={{ ...tdStyle, whiteSpace: 'nowrap' }}>
@@ -380,7 +459,7 @@ export function PharmaCooperation({ addToast, navigate }: Props) {
                                 size="sm"
                                 icon={<Play size={13} />}
                                 disabled={!tenantActive}
-                                title={tenantActive ? undefined : '服务商租户已停用，暂不可恢复合作'}
+                                title={tenantActive ? undefined : SERVICE_PAUSED_TIP}
                                 onClick={() => setOp({ kind: 'resume', rel, providerName, reason: '', confirmText: '', error: '' })}
                               >
                                 恢复
@@ -536,6 +615,10 @@ export function PharmaCooperation({ addToast, navigate }: Props) {
           }
         >
           <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
+            {detailRow.rel.status !== 'terminated' && !detailRow.tenantActive && (
+              <InfoBanner tone="danger">{SERVICE_PAUSED_TIP}</InfoBanner>
+            )}
+
             {/* 一、基础信息（独立字段格） */}
             <section>
               <h4 style={{ margin: '0 0 8px', fontSize: 'var(--fs-13)', fontWeight: 700, color: 'var(--color-text-1)' }}>① 合作基础信息</h4>
@@ -544,11 +627,16 @@ export function PharmaCooperation({ addToast, navigate }: Props) {
                   ['服务商名称', detailRow.providerName],
                   ['统一社会信用代码', <span style={{ fontFamily: mono }}>{detailRow.uscc || '—'}</span>],
                   ['准入来源', relationshipSourceLabel(detailRow.rel.source)],
-                  ['当前合作状态', <StatusTag status={statusLabelOf(detailRow.rel.status)} size="sm" />],
+                  [
+                    '当前合作状态',
+                    <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                      <StatusTag status={statusLabelOf(detailRow.rel.status)} size="sm" />
+                      {detailRow.rel.status !== 'terminated' && !detailRow.tenantActive && <PlatformAbnormalTag />}
+                    </div>,
+                  ],
                   ['合作生效日期', <span style={{ fontFamily: mono }}>{detailRow.rel.effectiveFrom}</span>],
                   ['有效品种授权', detailRow.rel.status === 'terminated' ? '—' : detailRow.varietyCount > 0 ? `${detailRow.varietyCount} 项` : '待配置'],
                   ['最近业务使用', <span style={{ fontFamily: mono }}>{detailRow.rel.lastUsedAt ?? '—'}</span>],
-                  ['服务商租户状态', detailRow.tenantActive ? '正常' : <span style={{ color: '#C73A3A' }}>已停用</span>],
                 ].map(([label, val]) => (
                   <div key={String(label)}>
                     <div style={{ fontSize: 'var(--fs-11)', color: 'var(--color-text-3)', marginBottom: 2 }}>{label}</div>

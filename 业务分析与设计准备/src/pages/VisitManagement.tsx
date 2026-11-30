@@ -12,6 +12,7 @@ import { EmptyState } from '../components/EmptyState';
 import { visitRecords, providers, workGroups, visitCategories } from '../data/mockData';
 import { useAcceptance } from '../context/AcceptanceContext';
 import { useAcceptanceReviewer } from '../hooks/useAcceptanceReviewer';
+import { useProductNames } from '../hooks/useProductNames';
 import { itemAcceptanceLabel, pendingLevelOf, BUSINESS_TYPE_CATEGORIES } from '../data/acceptanceData';
 import { BatchReviewModal } from '../components/AcceptanceTab';
 import { Tag } from '../components/StatusTag';
@@ -203,6 +204,12 @@ export function VisitManagement({ addToast, navigate, navFocus }: VisitManagemen
   const [batchAction, setBatchAction] = useState<null | 'approve' | 'reject'>(null);
   const [showAuditPanel, setShowAuditPanel] = useState(false);
   const [auditComment, setAuditComment] = useState('');
+  // 品种名称统一口径：拜访记录显示「完整通用名（商品名）」并保留实际品规（规格 · 包装）供追溯；记录里的品种键不变
+  const productNames = useProductNames();
+  const varietyText = (variety: string) => {
+    const spec = productNames.specOf(variety);
+    return spec ? `${productNames.of(variety)} · ${spec}` : productNames.of(variety);
+  };
 
   // 会话口径过滤后的基础集合（tab 计数与列表同源，不再用未过滤总数）；药厂会话叠加区域任务级匹配
   // 区域解析只认任务关联（2026-10-27 §五.3）：无 taskId 的拜访不按服务商×品种授权推断区域，
@@ -641,8 +648,8 @@ export function VisitManagement({ addToast, navigate, navFocus }: VisitManagemen
                       </div>
                     </td>
                     <td style={{ padding: '10px 12px', fontSize: 'var(--fs-13)', color: '#374151', maxWidth: 140 }}>
-                      <span style={{ display: 'block', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={record.variety}>
-                        {record.variety}
+                      <span style={{ display: 'block', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={varietyText(record.variety)}>
+                        {varietyText(record.variety)}
                       </span>
                     </td>
                     <td style={{ padding: '10px 12px', fontSize: 'var(--fs-12)', color: '#667085', fontFamily: "'JetBrains Mono', monospace", whiteSpace: 'nowrap' }}>
@@ -871,7 +878,7 @@ export function VisitManagement({ addToast, navigate, navFocus }: VisitManagemen
                 </FieldGroup>
 
                 <FieldGroup title="拜访信息">
-                  <FieldItem label="品种_规格" value={drawerRecord.variety} span />
+                  <FieldItem label="品种_规格" value={varietyText(drawerRecord.variety)} span />
                   <FieldItem label="拜访类别" value={drawerRecord.visitCategory} />
                   <FieldItem label="拜访时段" value={drawerRecord.visitPeriod} />
                   <FieldItem

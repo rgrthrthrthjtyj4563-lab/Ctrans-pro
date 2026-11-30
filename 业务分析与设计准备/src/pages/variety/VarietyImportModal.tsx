@@ -133,7 +133,7 @@ export function VarietyImportModal({ pharmaName, existing, drafts, onClose, onCo
       <div className="vm-imp-template-bar">
         <div className="vm-imp-template-info">
           <strong>步骤 1：准备品种导入表</strong><br />
-          必填列：批准文号*、通用名*、剂型*、规格*、包装*（选填：商品名、生产企业）。
+          必填列：批准文号*、通用名*、商品名*、剂型*、规格*、包装*（选填：生产企业）。
         </div>
         <Button variant="outline" size="sm" icon={<Download size={13} />} onClick={downloadTemplate}>下载 CSV 模板</Button>
       </div>

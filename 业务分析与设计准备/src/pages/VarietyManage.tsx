@@ -7,7 +7,6 @@ import { PageHeader } from '../components/PageHeader';
 import type { ToastMessage } from '../components/Toast';
 import { DEMO_HOLDER, useTaskData } from '../context/TaskDataContext';
 import { usePermission } from '../context/PermissionContext';
-import type { NmpaDrugRecord } from '../data/nmpaDrugRegistry';
 import type { NavigateFn, Role, Variety } from '../types';
 import { VarietyCreatePage } from './variety/VarietyCreatePage';
 import { VarietyDetailModal, varietyDisplayName } from './variety/VarietyDetailModal';
@@ -30,8 +29,8 @@ export function VarietyManage({ addToast }: Props) {
   const pharmaName = (principal.realm === 'TENANT' ? principal.tenantName : '') || DEMO_HOLDER;
 
   const [view, setView] = useState<'list' | 'create'>('list');
-  /** 每次进入新建页的会话：key 强制重挂载，record / importOpen 决定初始形态 */
-  const [createSession, setCreateSession] = useState<{ key: number; record: NmpaDrugRecord | null; importOpen: boolean } | null>(null);
+  /** 每次进入新建页的会话：key 强制重挂载，importOpen 决定初始形态 */
+  const [createSession, setCreateSession] = useState<{ key: number; importOpen: boolean } | null>(null);
   const sessionSeqRef = useRef(0);
   const [detailId, setDetailId] = useState<string | null>(null);
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -59,9 +58,9 @@ export function VarietyManage({ addToast }: Props) {
   const editingVariety = editingId ? varieties.find((variety) => variety.id === editingId) ?? null : null;
   const deleteTarget = deleteTargetId ? varieties.find((variety) => variety.id === deleteTargetId) ?? null : null;
 
-  function openCreate(options: { record?: NmpaDrugRecord; importOpen?: boolean } = {}) {
+  function openCreate(options: { importOpen?: boolean } = {}) {
     sessionSeqRef.current += 1;
-    setCreateSession({ key: sessionSeqRef.current, record: options.record ?? null, importOpen: Boolean(options.importOpen) });
+    setCreateSession({ key: sessionSeqRef.current, importOpen: Boolean(options.importOpen) });
     setView('create');
   }
 
@@ -88,7 +87,7 @@ export function VarietyManage({ addToast }: Props) {
 
   if (view === 'create' && createSession) {
     return <VarietyCreatePage
-      key={createSession.key} pharmaName={pharmaName} varieties={varieties} prefillRecord={createSession.record} autoOpenImport={createSession.importOpen}
+      key={createSession.key} pharmaName={pharmaName} varieties={varieties} autoOpenImport={createSession.importOpen}
       addToast={addToast} onCancel={() => { setView('list'); setCreateSession(null); }} onCreated={handleCreated}
       onSubmit={(inputs) => createVarieties(inputs)}
     />;
@@ -122,7 +121,7 @@ export function VarietyManage({ addToast }: Props) {
                 <td>{variety.dosageForm || '—'}</td>
                 <td><div className="vm-row-actions">
                   <button type="button" className="vm-link" onClick={() => setDetailId(variety.id)}>查看</button>
-                  {canWrite && <><span className="vm-row-sep" aria-hidden="true">|</span><button type="button" className="vm-link vm-link-secondary" onClick={() => setEditingId(variety.id)}>编辑</button><span className="vm-row-sep" aria-hidden="true">|</span><button type="button" className="vm-link vm-link-danger" onClick={() => setDeleteTargetId(variety.id)}>删除</button></>}
+                  {canWrite && <><span className="vm-row-sep" aria-hidden="true">|</span><button type="button" className="vm-link vm-link-danger" onClick={() => setDeleteTargetId(variety.id)}>删除</button></>}
                 </div></td>
               </tr>;
             })}</tbody>
@@ -145,7 +144,7 @@ export function VarietyManage({ addToast }: Props) {
         setEditingId(null); setDetailId(result.data.id); addToast({ type: 'success', title: '品种已更新', description: result.data.genericName });
         return { ok: true };
       }}
-      onCreateFromRecord={(record) => { setEditingId(null); setDetailId(null); openCreate({ record }); }}
+      onCreateNew={() => { setEditingId(null); setDetailId(null); openCreate(); }}
     />}
     <ConfirmDialog
       open={Boolean(deleteTarget)} variant="danger" title="删除品种"

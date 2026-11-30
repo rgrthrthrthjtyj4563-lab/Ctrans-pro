@@ -11,6 +11,8 @@ import { PageHeader } from "../components/PageHeader"
 import { EmptyState } from "../components/EmptyState"
 import { NO_BIZ_SCOPE_TITLE, noBizScopeDescription, regionNamesInScope, useServingScope } from '../hooks/useServingBizScope';
 import { NO_REGION_SCOPE_TITLE, NO_REGION_SCOPE_DESCRIPTION, usePharmaRegionScope } from '../hooks/usePharmaRegionScope';
+import { useProductNames } from '../hooks/useProductNames';
+import { ProductTextList } from '../components/ProductText';
 import { FilterBar } from "../components/FilterBar"
 import { Button } from "../components/Button"
 import type { ToastMessage } from "../components/Toast"
@@ -99,7 +101,9 @@ interface Props {
 
 type DirectTab = "all" | "待考核" | "已考核"
 
-const opt = (vals: string[]) => [{ value: "", label: "全部" }, ...vals.map((v) => ({ value: v, label: v }))]
+// 筛选值仍是任务包里的品种名称；「品种」下拉文字用统一显示名
+const opt = (vals: string[], labelOf?: (v: string) => string) =>
+  [{ value: "", label: "全部" }, ...vals.map((v) => ({ value: v, label: labelOf?.(v) ?? v }))]
 
 export function PerformanceTeamQuality({ addToast }: Props) {
   // 留痕修订号：提交/退回后任务包派生（含汇总）即时重算
@@ -107,6 +111,8 @@ export function PerformanceTeamQuality({ addToast }: Props) {
   const settings = usePerfSettings()
   const { tasks } = useTaskData()
   const { principal, can } = usePermission()
+  // 品种名称统一口径：列表与筛选用「完整通用名（商品名）」显示；任务包里的品种键不变
+  const productNames = useProductNames()
 
   // 一级列表筛选/页码 + 二级详情（返回时保留）
   const [directTab, setDirectTab] = useState<DirectTab>("all")
@@ -420,7 +426,7 @@ export function PerformanceTeamQuality({ addToast }: Props) {
                 fields={[
                   { id: "query", label: "任务包", type: "text" as const, placeholder: "搜索任务名称或编号" },
                   { id: "month", label: "考核月份", type: "select" as const, options: opt(monthOptions) },
-                  { id: "variety", label: "品种", type: "select" as const, options: opt(directVarietyOptions) },
+                  { id: "variety", label: "品种", type: "select" as const, options: opt(directVarietyOptions, productNames.of) },
                 ]}
                 values={directFilters}
                 onChange={(id, value) => setDirectFilters((prev) => ({ ...prev, [id]: value }))}
@@ -467,7 +473,7 @@ export function PerformanceTeamQuality({ addToast }: Props) {
                           <td style={numTd}>{pkg.serviceMonth}</td>
                           <td style={td}>
                             {pkg.holderPharma}
-                            <span style={{ display: "block", fontSize: 11, color: "#98A2B3", marginTop: 3 }}>{pkg.varietyNames.join("、")}</span>
+                            <span style={{ display: "block", fontSize: 11, color: "#98A2B3", marginTop: 3 }}><ProductTextList names={pkg.varietyNames} /></span>
                           </td>
                           <td style={numTd}>{stats.done} / {stats.total} 人</td>
                           <td style={numTd}>

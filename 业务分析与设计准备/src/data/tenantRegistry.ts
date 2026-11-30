@@ -242,12 +242,20 @@ const ADMIN_ROLE_BY_TYPE: Record<TenantType, { roleId: string; roleLabel: string
 const STORAGE_KEY = "baiyee-tenant-registry-v5"
 const LEGACY_STORAGE_KEYS = ["baiyee-tenant-registry-v4", "baiyee-tenant-registry-v3"] as const
 
+/**
+ * 追加种子（晚于 v5 上线的种子租户）的租户 id 清单。
+ * 必须定义在 `let state = loadState()` 之前：loadState 在模块初始化时即被调用，
+ * 本常量若排在其后会处于暂时性死区，读取即抛错并被 loadState 的容错吞掉、静默退回种子。
+ */
+const LATE_SEED_TENANT_IDS: readonly string[] = ["tenant-ruixing"]
+
 function buildSeedState(): TenantRegistryState {
   return {
     version: 5,
     // 演示种子：① 演示登录用药厂/服务商（与登录页企业码同一份登记，软件服务方必须可查）
     //          ② 运行时租户覆盖两态可验证路径（正常/已暂停）
     // 正常（朗盛）· 首位管理员待首登激活的药厂（云杏）/服务商（泰合）· 已暂停（启辰）
+    //          已建号但从未准入的服务商（瑞行，《准入管理》未准入登录场景的演示账号）
     tenants: [
       // ── 演示登录租户：与登录页企业码（authProfiles.ENTERPRISE_CODES）同一编号空间，
       //    系统管理后台「租户管理」必须能查到全部演示登录用租户（登录与软件服务方共用本登记数据）
@@ -501,18 +509,55 @@ function buildSeedState(): TenantRegistryState {
         createdAt: "2026-08-18 14:20",
         createdBy: "王敏",
       },
+      {
+        // 已建号但从未准入的服务商（《准入管理》模块前提：建号 ≠ 可用）：未准入登录场景的演示账号
+        id: "tenant-ruixing",
+        type: "provider",
+        legalName: "瑞行推广服务有限公司",
+        shortName: "瑞行推广",
+        uscc: "91440300MA5RU1X35T",
+        enterpriseOrgId: "org-rt-ruixing",
+        primaryCode: "T6KW4ZQP",
+        profile: {
+          legalName: "瑞行推广服务有限公司",
+          shortName: "瑞行推广",
+          uscc: "91440300MA5RU1X35T",
+          address: "湖南省长沙市岳麓区麓谷大道 66 号",
+          contactName: "林晓芸",
+          contactPhone: "13809120118",
+          licenseAttachment: "",
+          remark: "已建号、尚未通过药厂准入（《准入管理》未准入登录场景演示）",
+          bizOwner: "林晓芸",
+        },
+        initialAdmin: {
+          userId: "u-rt-linxiaoyun",
+          name: "林晓芸",
+          phone: "13809120118",
+          department: "运营部",
+          roleLabel: "服务商管理员",
+          roleId: "role-provider-admin",
+          memberStatus: "active",
+          activatedAt: "2026-11-28 10:32",
+        },
+        status: "active",
+        statusChangedAt: "2026-11-28 10:30",
+        createdAt: "2026-11-28 10:30",
+        createdBy: "王敏",
+      },
     ],
     codes: [
       { code: "N4PJ2XKM", enterpriseId: "org-rt-langseng", createdAt: "2026-09-01 15:30", createdBy: "王敏" },
       { code: "R8NV3KQ2", enterpriseId: "org-rt-yunxing", createdAt: "2026-09-11 11:05", createdBy: "王敏" },
       { code: "C5RJ8W2N", enterpriseId: "org-rt-taihe", createdAt: "2026-09-12 10:20", createdBy: "王敏" },
       { code: "H4TW9MXP", enterpriseId: "org-rt-qichen", createdAt: "2026-08-18 14:20", createdBy: "王敏" },
+      { code: "T6KW4ZQP", enterpriseId: "org-rt-ruixing", createdAt: "2026-11-28 10:30", createdBy: "王敏" },
     ],
     orgs: [
       { id: "org-rt-langseng", name: "朗盛生物制药有限公司", type: "pharma" },
       { id: "org-rt-yunxing", name: "云杏生物医药有限公司", type: "pharma" },
       { id: "org-rt-taihe", name: "泰合医学推广有限公司", type: "provider" },
       { id: "org-rt-qichen", name: "启辰推广服务有限公司", type: "provider" },
+      { id: "org-rt-ruixing", name: "瑞行推广服务有限公司", type: "provider" },
     ],
     users: [
       {
@@ -560,6 +605,18 @@ function buildSeedState(): TenantRegistryState {
         accountStatus: "enabled",
         createdAt: "2026-08-18 14:20",
         lastLoginAt: "2026-09-09 17:41",
+      },
+      {
+        id: "u-rt-linxiaoyun",
+        name: "林晓芸",
+        account: "rt-linxiaoyun",
+        phone: "13809120118",
+        email: "linxiaoyun@ruixingpromo.com",
+        orgId: "org-rt-ruixing",
+        orgName: "瑞行推广服务有限公司",
+        accountStatus: "enabled",
+        createdAt: "2026-11-28 10:30",
+        lastLoginAt: "2026-11-28 10:32",
       },
     ],
     assignments: [
@@ -616,6 +673,20 @@ function buildSeedState(): TenantRegistryState {
         effectiveFrom: "2026-08-18",
         grantedBy: "王敏",
         grantedAt: "2026-08-18 14:20",
+        status: "active",
+        reason: "租户创建 · 首位管理员预置授权",
+      },
+      {
+        id: "g-rt-05",
+        tenantId: "org-rt-ruixing",
+        userId: "u-rt-linxiaoyun",
+        roleId: "role-provider-admin",
+        scopeOrgId: "org-rt-ruixing",
+        scopeOrgName: "瑞行推广服务有限公司",
+        scope: "PROVIDER",
+        effectiveFrom: "2026-11-28",
+        grantedBy: "王敏",
+        grantedAt: "2026-11-28 10:30",
         status: "active",
         reason: "租户创建 · 首位管理员预置授权",
       },
@@ -688,6 +759,30 @@ function upgradeLifecycle(legacy: LegacyRegistryState): TenantRegistryState {
   }
 }
 
+/**
+ * 追加种子补种（清单见 LATE_SEED_TENANT_IDS）：持久化状态按版本号判断，已有数据的浏览器不会重播种子，
+ * 新的种子登录身份就会「演示账号里有、登录时查无此人」。这里按租户 id 把缺失的追加种子并入
+ * （租户 / 企业码 / 企业根 / 首位管理员 / 预置授权），不触碰任何已有数据；
+ * 企业根已被删除的（deletedOrgIds）不补，尊重删除结果。
+ */
+function reconcileLateSeeds(state: TenantRegistryState): TenantRegistryState {
+  const seeds = buildSeedState()
+  const seedTenants = seeds.tenants.filter(
+    (t) => LATE_SEED_TENANT_IDS.includes(t.id) && !state.tenants.some((x) => x.id === t.id),
+  )
+  const aliveTenants = seedTenants.filter((t) => !state.deletedOrgIds.includes(t.enterpriseOrgId))
+  if (!aliveTenants.length) return state
+  const aliveOrgIds = new Set(aliveTenants.map((t) => t.enterpriseOrgId))
+  return {
+    ...state,
+    tenants: [...aliveTenants, ...state.tenants],
+    codes: [...seeds.codes.filter((c) => aliveOrgIds.has(c.enterpriseId)), ...state.codes],
+    orgs: [...seeds.orgs.filter((o) => aliveOrgIds.has(o.id)), ...state.orgs],
+    users: [...seeds.users.filter((u) => aliveOrgIds.has(u.orgId)), ...state.users],
+    assignments: [...seeds.assignments.filter((a) => aliveOrgIds.has(a.tenantId)), ...state.assignments],
+  }
+}
+
 function loadState(): TenantRegistryState {
   try {
     const raw = window.localStorage.getItem(STORAGE_KEY)
@@ -699,12 +794,12 @@ function loadState(): TenantRegistryState {
           createIdempotency?: unknown
           collisionDemoDone?: unknown
         }
-        return {
+        return reconcileLateSeeds({
           ...rest,
           activityLog: rest.activityLog.filter((l) => !RETIRED_AUDIT_REASONS.has(l.reasonCode)),
           memberships: Array.isArray(parsed.memberships) ? parsed.memberships : [],
           deletedOrgIds: Array.isArray(parsed.deletedOrgIds) ? parsed.deletedOrgIds : [],
-        }
+        })
       }
       return buildSeedState()
     }

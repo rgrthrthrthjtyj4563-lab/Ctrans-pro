@@ -158,6 +158,11 @@
   transition: background-color 120ms ease, border-color 120ms ease;
 }
 .ms-option.is-selected .ms-check { background: var(--color-brand); border-color: var(--color-brand); }
+/* 不可选项：文字说明原因 + 置灰，禁用态可辨识 */
+.ms-option.is-disabled { cursor: not-allowed; color: var(--color-text-3); }
+.ms-option.is-disabled:hover { background: transparent; }
+.ms-option.is-disabled .ms-check { background: var(--color-canvas); }
+.ms-option-note { display: block; margin-top: 2px; font-size: var(--fs-11); font-weight: 400; line-height: 16px; color: var(--color-text-3); }
 .ms-option-label { display: block; font-size: var(--fs-13); font-weight: 500; line-height: 20px; }
 .ms-empty { padding: 16px 12px; text-align: center; font-size: var(--fs-13); color: var(--color-text-3); }
 

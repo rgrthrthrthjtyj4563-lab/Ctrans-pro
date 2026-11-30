@@ -140,12 +140,16 @@ export function ChipSelect({
   value,
   onChange,
   placeholder,
+  labelOf,
 }: {
   options: string[]
   value: string[]
   onChange: (v: string[]) => void
   placeholder?: string
+  /** 选项文字（品种统一显示名）；值仍是 options 里的名称 */
+  labelOf?: (v: string) => string
 }) {
+  const text = (v: string) => labelOf?.(v) ?? v
   return (
     <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
       {options.length === 0 ? (
@@ -159,6 +163,7 @@ export function ChipSelect({
             <button
               key={opt}
               type="button"
+              title={opt === text(opt) ? undefined : opt}
               onClick={() =>
                 onChange(on ? value.filter((x) => x !== opt) : [...value, opt])
               }
@@ -174,7 +179,7 @@ export function ChipSelect({
                 color: on ? "var(--color-brand)" : "#344054",
               }}
             >
-              {opt}
+              {text(opt)}
             </button>
           )
         })

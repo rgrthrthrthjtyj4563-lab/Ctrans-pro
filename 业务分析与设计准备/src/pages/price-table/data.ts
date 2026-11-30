@@ -46,7 +46,14 @@ export interface PriceListProfile {
   clientId: string;
   name: string;
   scope: 'general' | 'products';
+  /**
+   * 专用价目表绑定的品种：存品种稳定 ID（见 productBinding.ts）。
+   * 旧版本这里存的是名称字符串，读取时经 migrateProductRefs 迁移：唯一命中 → ID，
+   * 歧义 / 档案里没有的名称原样挪到 legacyProducts。
+   */
   products: string[];
+  /** 待核对的旧名称绑定（按名称保存且无法唯一对应到品种；原值保留，不参与品种占用判断） */
+  legacyProducts?: string[];
   updatedAt: string;
   inUseTasks: number;
   customServices: ServiceDef[];
@@ -345,11 +352,9 @@ export const isMultiOp = (op: string) => op === 'in' || op === 'nin';
 export const legacyStorageKey = 'baiyi.price-table.qingflow-formula.v2';
 export const STORAGE_KEY = legacyStorageKey + '.fallback-a.v2.' + currentTenantId;
 
-export const tenantProducts = [
-  '希刻劳', '泰诺林', '阿莫西林', '布洛芬', '对乙酰氨基酚', '氯雷他定', '西替利嗪', '孟鲁司特',
-  '氨溴索', '乙酰半胱氨酸', '头孢克肟', '阿奇霉素', '奥美拉唑', '泮托拉唑', '蒙脱石散',
-  '乳果糖', '氨氯地平', '缬沙坦', '阿托伐他汀', '瑞舒伐他汀',
-];
+// 适用品种不再使用页面自带的名称清单：统一取品种档案（productCatalog，稳定 ID），
+// 由 PriceTableConfig 挂载时传入。预置价目表直接绑定档案 ID：V-021 希刻劳、V-022 泰诺林。
+export const SEED_BOUND_PRODUCT_IDS = ['V-021', 'V-022'];
 
 export function genId(): string {
   if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
@@ -597,7 +602,7 @@ export function makeInitialPriceLists(): PriceListProfile[] {
       clientId: currentTenantId,
       name: '呼吸线共用价目表',
       scope: 'products',
-      products: ['希刻劳', '泰诺林'],
+      products: [...SEED_BOUND_PRODUCT_IDS],
       updatedAt: '2026-10-15 14:30',
       inUseTasks: 0,
       customServices: [],

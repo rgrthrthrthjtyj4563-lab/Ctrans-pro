@@ -10,9 +10,10 @@ import {
 } from 'react';
 import {
   tenantById,
+  relationshipBetween,
   ensureRelationshipFromAccess,
 } from '../data/cooperationModel';
-import { getTenantRegistrySnapshot } from '../data/tenantRegistry';
+import { getTenantRegistrySnapshot, tenantLoginAllowed } from '../data/tenantRegistry';
 import type {
   AccessItemKind,
   AccessItemVerdict,
@@ -27,24 +28,26 @@ import { usePermission } from './PermissionContext';
 import { useMessageCenter, providerAdminOf } from './MessageCenterContext';
 
 /**
- * 服务商准入共享 store（2026-09-21 准入码制）
+ * 服务商准入共享 store（2026-09-21 准入码制；2026-11-30 对齐《准入管理》文档口径）
  *
  * 药厂是准入流程的唯一发起方、审核方和准入决定方；准入是建立合作关系的前置流程（通过后合作才生效）：
- * - 药厂发起：只选材料模板创建任务 → 立即生成**一次性准入码**（8 位大写字母数字）
+ * - 药厂发起：只选材料模板创建任务（仅「启用中」模板可选）→ 立即生成**一次性准入码**（8 位大写字母数字）
  *   ——不指定、不检索任何服务商（撮合完全线下：药厂自行把码告知意向服务商）
  * - 服务商发起：在「准入任务」输入准入码 → 任务立刻绑定本服务商主体（待服务商提交）；
  *   码一次性（发起即失效），药厂可对未发起任务重新生成码（旧码作废）
  * - 准入→合作联动：审核通过时创建并生效合作关系（ensureRelationshipFromAccess）
- * - 药厂模板：系统内置默认模板惰性初始化，一厂多套、同时仅一套启用、内容变更升版（药厂侧维护）
- * - 状态机（2026-10-16 审核改按项标记）：待领取 →(输码发起)→ 待服务商提交 →(提交)→ 审核中
- *   →(全部项通过)→ 已准入 / →(存在驳回项)→ 已驳回（非终态，退回修改）
+ * - 准入不设有效期起止：审核通过即长期有效（2026-11-30 取消「准入有效期」；续期/失效/撤销随之移除）
+ * - 药厂模板：系统默认基线惰性初始化（10 项材料 + 1 项内置核查），一厂多套、同时仅一套启用、
+ *   内容增删改升版（在途任务按快照执行不受影响，任务留痕记录「模板升级」事件）
+ * - 状态机：待领取 →(输码发起)→ 待服务商提交 →(提交)→ 审核中
+ *   →(全部项通过)→ 已准入（长期有效） / →(存在驳回项)→ 已驳回（非终态，退回修改）
  *   已驳回 →(服务商仅修改驳回项后重新提交)→ 审核中（通过项结论保留、锁定不重传）；
- *   待领取/待服务商提交/审核中 →(撤回任务)→ 已撤回；已准入 → 已失效 / 已撤销（UI 暂无入口）；
- *   彻底终止流程走撤回任务。
+ *   待领取/待服务商提交/审核中 →(撤回任务)→ 已撤回；彻底终止流程走撤回任务。
  * - 归属与状态校验：药厂操作要求 principal.tenantId === task.pharmaTenantId 且具备审核权限；
  *   服务商操作要求 principal.tenantId === task.providerTenantId 且状态窗口开放；
  *   任务 ID / 准入码仅用于定位（claim 时校验状态与一次性），不作为授权依据
- * - 持久化：localStorage baiyee-vendor-access-v9（原型口径，无后端；v9=按项驳回机制落地并重播种子）
+ * - 持久化：localStorage baiyee-vendor-access-v11（原型口径，无后端；v11=文档口径重建种子。
+ *   v10 当日作废：升键与替换基线分步上线，开发热更新中途把「v10 键 + 旧基线」写进了存储，故再升一版强制重播）
  */
 
 export interface VendorAccessOpResult {
@@ -106,16 +109,10 @@ interface VendorAccessStore {
   regenerateCode: (taskId: string) => VendorAccessOpResult;
   /** 药厂：撤回任务（原因选填；待领取/待服务商提交/审核中 → 已撤回，流程终止） */
   withdrawTask: (taskId: string, reason?: string) => VendorAccessOpResult;
-  /** 药厂：按项驳回（审核中 → 已驳回退回修改；材料/填写项逐项显式 通过/驳回，驳回项原因必填，核查类不参与） */
+  /** 药厂：按项驳回（审核中 → 已驳回退回修改；材料/填写项逐项显式 通过/驳回，驳回项原因必填至少 5 字，核查类不参与） */
   rejectTask: (taskId: string, verdicts: Array<{ key: string; verdict: 'pass' | 'reject'; reason?: string }>) => VendorAccessOpResult;
-  /** 药厂：审核通过（审核中 → 已准入；合作关系幂等联动） */
-  approveTask: (taskId: string, effectiveFrom: string, effectiveTo: string) => VendorAccessOpResult;
-  /** 药厂：续期（已准入 → 更新 effectiveTo 留痕；需新材料时另建任务） */
-  renewAdmission: (taskId: string, newEffectiveTo: string, reason: string) => VendorAccessOpResult;
-  /** 药厂：失效管理（已准入 → 已失效，原因必填） */
-  invalidateAdmission: (taskId: string, reason: string) => VendorAccessOpResult;
-  /** 药厂：撤销准入（已准入 → 已撤销，原因必填） */
-  revokeAdmission: (taskId: string, reason: string) => VendorAccessOpResult;
+  /** 药厂：审核通过（审核中 → 已准入长期有效，不填日期；合作关系幂等联动） */
+  approveTask: (taskId: string) => VendorAccessOpResult;
   /** 服务商：在任务授权范围内提交材料（待服务商提交 → 审核中；已驳回 → 修改驳回项后重新提交，通过项锁定） */
   submitTaskMaterial: (taskId: string, input: VendorMaterialInput) => VendorAccessOpResult;
   /** 服务商：输入准入码发起准入（待领取 → 待服务商提交，绑定本服务商主体；码一次性） */
@@ -124,7 +121,7 @@ interface VendorAccessStore {
 
 const VendorAccessContext = createContext<VendorAccessStore | null>(null);
 
-const STORAGE_KEY = 'baiyee-vendor-access-v9';
+const STORAGE_KEY = 'baiyee-vendor-access-v11';
 
 /** 生成一次性准入码：8 位大写字母数字（排除 0/O/1/I 易混淆字符）；发起或重新生成后旧码作废 */
 function genAdmissionCode(): string {
@@ -149,70 +146,43 @@ function builtinItem(item: Omit<AccessTemplateItem, 'builtin'>): AccessTemplateI
   return { ...item, builtin: true };
 }
 
-/** 结构化精简版：13 项 / 5 分组（编号沿用真实准入清单前缀体系）；
- *  上传类两类口径（2026-09-21 收敛）：文件类=仅一份（选择时可批量勾选，仅保留一份）；
- *  图片类=一至多张，数量由模板 minCount 设置。文件类型限制已砍（无意义）。 */
+/** 系统默认基线（2026-11-30 对齐《准入管理》4.7）：固定 10 项材料 + 1 项系统内置核查；
+ *  上传类两类口径：文件类=仅一份（选择时可批量勾选，仅保留一份）；图片类=一至多张（最少张数提交时拦截）。 */
 export const DEFAULT_ACCESS_TEMPLATE_ITEMS: AccessTemplateItem[] = [
   builtinItem({
-    key: 'license', group: '证照资质', name: '营业执照（副本）', kind: 'file', required: true,
-    checkPoints: '1.须为最新三证合一证照且在有效期内；2.经营范围需覆盖拟开展的服务内容；3.加盖公章清晰可辨。',
-    purpose: '说明服务商企业资质与经营状态',
+    key: 'biz-license', group: '企业资质', name: '营业执照', kind: 'file', required: true,
   }),
   builtinItem({
-    key: 'open-account', group: '证照资质', name: '开户证明', kind: 'file', required: false,
-    purpose: '核验企业对公账户信息',
+    key: 'drug-license', group: '企业资质', name: '药品经营许可证（如涉及）', kind: 'file', required: true,
   }),
   builtinItem({
-    key: 'legal-id', group: '证照资质', name: '法定代表人身份证复印件', kind: 'file', required: true,
-    checkPoints: '1.身份证在有效期内；2.证件信息清晰可辨。',
+    key: 'org-roster', group: '企业资质', name: '组织机构与人员名单', kind: 'file', required: false,
   }),
   builtinItem({
-    key: 'social', group: '人员与社保', name: '社保缴纳证明（近三个月）', kind: 'file', required: true,
-    checkPoints: '1.提供连续最近三个月的社保缴纳证明；2.社保缴纳人数须满足合作要求；3.须有官方印章或验真码；4.第三方代缴的需一并提供代缴协议。',
-    purpose: '说明企业缴纳社保的员工数量与连续性',
+    key: 'bank-info', group: '财务信息', name: '开户许可 / 开票信息', kind: 'file', required: true,
   }),
   builtinItem({
-    key: 'labor', group: '人员与社保', name: '参与项目员工劳动/劳务合同', kind: 'file', required: true,
-    checkPoints: '1.合同需签字（或签字页）；2.参保人员信息需与社保证明保持一致。',
+    key: 'legal-id', group: '人员资质', name: '法定代表人身份证明', kind: 'file', required: true,
   }),
   builtinItem({
-    key: 'lease', group: '经营场地', name: '房屋租赁证明/租金支付明细或产权证明', kind: 'file', required: true,
-    checkPoints: '1.房屋地址须与注册地址一致；2.须为商用或办公用途；3.租期须在有效期内且经双方签署。',
-    purpose: '说明企业办公地点情况',
+    key: 'poa', group: '人员资质', name: '授权委托书', kind: 'file', required: true,
+    templateRef: { fileName: '授权委托书模板_V2026.docx', note: '服务商可下载对照出具' },
   }),
   builtinItem({
-    key: 'photos', group: '经营场地', name: '经营实地照片', kind: 'image', required: true, minCount: 3,
-    checkPoints: '1.须覆盖办公场地门口与内部全貌；2.照片须为近期实拍。',
-    purpose: '说明企业实际办公场地情况',
+    key: 'medical-quals', group: '人员资质', name: '医学相关人员资质证明', kind: 'image', required: true, minCount: 2,
   }),
   builtinItem({
-    key: 'system', group: '制度与承诺', name: '业务管理制度文档', kind: 'file', required: false,
-    checkPoints: '必要制度包括：商务与市场活动管理、费用报销、人力资源管理、业务行为合规准则。',
+    key: 'compliance-letter', group: '合规承诺', name: '合规承诺书', kind: 'file', required: true,
+    templateRef: { fileName: '反商业贿赂承诺书模板_V2026.1.docx', note: '服务商可下载对照出具' },
   }),
   builtinItem({
-    key: 'integrity', group: '制度与承诺', name: '廉洁合规承诺书', kind: 'file', required: true,
-    templateRef: { fileName: '廉洁合规承诺书模版.docx', note: '请下载模板签署盖章后上传', enforced: true },
-    checkPoints: '1.须按最新年度模版出具；2.须加盖企业鲜章。',
-    purpose: '声明不存在利益冲突禁止情形',
+    key: 'nda', group: '合规承诺', name: '保密协议', kind: 'file', required: false,
   }),
   builtinItem({
-    key: 'tax', group: '财务资料', name: '增值税缴税证明或申报证明', kind: 'file', required: true,
-    checkPoints: '1.至少提供最近一期所属期证明；2.须体现税种与所属期；3.未达起征点的提供申报证明（线上申报可网站截图）。',
+    key: 'qaa', group: '质量体系', name: '质量保证协议', kind: 'file', required: true,
   }),
   builtinItem({
-    key: 'finance-balance', group: '财务资料', name: '资产负债表', kind: 'file', required: true,
-    checkPoints: '1.至少提供最新一期；2.须为盖章版。',
-  }),
-  builtinItem({
-    key: 'finance-income', group: '财务资料', name: '利润表', kind: 'file', required: true,
-    checkPoints: '1.至少提供最新一期；2.须为盖章版。',
-  }),
-  builtinItem({
-    key: 'finance-cash', group: '财务资料', name: '现金流量表', kind: 'file', required: true,
-    checkPoints: '1.至少提供最新一期；2.须为盖章版。',
-  }),
-  builtinItem({
-    key: 'x-due-diligence', group: '外部核查', name: '外部合规核查', kind: 'checklist', required: true,
+    key: 'x-due-diligence', group: '核查清单', name: '外部合规核查', kind: 'checklist', required: true,
     checkPoints: '1.近三年未受过重大行政处罚（超 10 万元）或造成重大声誉影响；\n2.现任股东、董事、监事、法人或高管近三年无失信记录、无违规记录；\n3.企业股东、董监高或高管与药厂员工不存在利益冲突禁止情形。',
     purpose: '审核方线下/第三方核查，申请方不可见',
   }),
@@ -222,34 +192,31 @@ function defaultTemplateItems(): AccessTemplateItem[] {
   return DEFAULT_ACCESS_TEMPLATE_ITEMS.map((i) => ({ ...i }));
 }
 
-/** 朗盛生物「标准合作」：在默认模板基础上增改，覆盖两类上传+全部填写类型（走查演示用） */
+/** 朗盛生物「标准合作」：在默认基线上增改（走查演示用差异化模板） */
 function langsengStandardItems(): AccessTemplateItem[] {
   const items = defaultTemplateItems().map((i) => {
-    if (i.key === 'integrity') {
-      return { ...i, templateRef: { fileName: '廉洁合规承诺书模版-2026版.docx', note: '必须使用 2026 年版模板签署盖章后上传', enforced: true } };
+    if (i.key === 'compliance-letter') {
+      return { ...i, templateRef: { fileName: '朗盛反商业贿赂承诺书模板_2026版.docx', note: '必须使用朗盛 2026 年版模板签署盖章后上传', enforced: true } };
     }
-    if (i.key === 'photos') {
-      return { ...i, checkPoints: '1.须覆盖办公场地门口、内部全貌与办公人员；2.照片须为近期实拍。' };
+    if (i.key === 'medical-quals') {
+      return { ...i, minCount: 3 };
     }
-    if (i.key === 'labor') {
-      return { ...i, templateRef: { fileName: '劳动/劳务合同参考样例.docx', note: '可参考样例准备合同材料' } };
+    if (i.key === 'poa') {
+      return { ...i, templateRef: { fileName: '朗盛授权委托书模板_2026版.docx', note: '可下载朗盛版模板对照出具' } };
     }
     return i;
   });
   items.push(
-    { key: 'directors', group: '制度与承诺', name: '董事、监事及高级管理层花名册', kind: 'image', required: true, minCount: 1, checkPoints: '1.截取企业信息查询平台「主要人员」板块，须含查询时间；2.关键岗位人员须无利益冲突情形。', purpose: '核验关键管理人员与药厂是否存在关联关系' },
-    { key: 'f-social-count', group: '人员与社保', name: '当前社保缴纳人数', kind: 'form-number', required: true, checkPoints: '须与社保证明所载人数一致。' },
-    { key: 'f-vendor-type', group: '证照资质', name: '申请服务商类型', kind: 'form-select', required: true, options: ['一类推广服务商（CSO）', '二类综合服务商'], checkPoints: '应结合经营范围选择，与经营范围无关的不可选择。' },
-    { key: 'f-reg-date', group: '证照资质', name: '营业执照注册日期', kind: 'form-date', required: true, checkPoints: '须与营业执照登记信息一致，注册时间须满三个月。' },
+    { key: 'directors', group: '合规承诺', name: '董事、监事及高级管理层名册截图', kind: 'image', required: true, minCount: 1, checkPoints: '1.截取企业信息查询平台「主要人员」板块，须含查询时间；2.关键岗位人员须无利益冲突情形。', purpose: '核验关键管理人员与药厂是否存在关联关系' },
   );
   return items;
 }
 
-/** 朗盛生物「重点合作」（停用演示）：在标准合作上追加财务制度项 */
+/** 朗盛生物「重点合作」（停用演示）：在标准合作上追加质量制度项 */
 function langsengPremiumItems(): AccessTemplateItem[] {
   return [
-    ...langsengStandardItems().map((i) => ({ ...i, required: i.kind === 'checklist' ? i.required : false, templateRef: i.templateRef && i.templateRef.enforced ? i.templateRef : undefined })),
-    { key: 'finance-policy', group: '财务资料', name: '财务管控制度文件', kind: 'file', required: true, checkPoints: '须包含财务组织与职责、预算、费用、资金、税务管理等章节。' },
+    ...langsengStandardItems().map((i) => (i.kind === 'checklist' ? i : { ...i, required: false, templateRef: i.templateRef && i.templateRef.enforced ? i.templateRef : undefined })),
+    { key: 'quality-policy', group: '质量体系', name: '质量管理制度文件', kind: 'file', required: true, checkPoints: '须包含质量组织与职责、文件与记录、偏差处理等章节。' },
   ];
 }
 
@@ -335,17 +302,14 @@ export const PROVIDER_USCC_OF_ORG: Record<string, { name: string; uscc: string }
 };
 
 const FULL_MATERIALS = {
-  license: ['营业执照.pdf'],
-  'legal-id': ['法人身份证.pdf'],
-  social: ['社保证明.pdf'],
-  labor: ['劳动合同.pdf'],
-  lease: ['房屋租赁证明.pdf'],
-  photos: ['实地照片-门口.jpg', '实地照片-内部.jpg', '实地照片-工位.jpg'],
-  integrity: ['廉洁合规承诺书-盖章版.pdf'],
-  tax: ['完税证明.pdf'],
-  'finance-balance': ['资产负债表.pdf'],
-  'finance-income': ['利润表.pdf'],
-  'finance-cash': ['现金流量表.pdf'],
+  'biz-license': ['营业执照.pdf'],
+  'drug-license': ['药品经营许可证.pdf'],
+  'bank-info': ['开户许可证.pdf'],
+  'legal-id': ['法定代表人身份证明.pdf'],
+  'poa': ['授权委托书-盖章版.pdf'],
+  'medical-quals': ['医学人员资质-执业医师证.jpg', '医学人员资质-医学学历证书.jpg'],
+  'compliance-letter': ['合规承诺书-盖章版.pdf'],
+  'qaa': ['质量保证协议-盖章版.pdf'],
 };
 
 function seedRecords(): VendorAccessRecord[] {
@@ -381,12 +345,12 @@ function seedRecords(): VendorAccessRecord[] {
       submittedAt: '2026-09-19 15:20',
       attachments: FULL_MATERIALS,
     },
-    // VA-003 百益→智联：已准入（续期/失效/撤销演示）
+    // VA-003 百益→智联：已准入（长期有效；智联另有外部准入合作行，见 cooperationModel rel-baiyi-smart）
     {
       ...baseTask({
         id: 'VA-003', pharma: PHARMA_BAIYI, provider: VENDOR_SMART, template: T['org-pharma'][0],
         history: [
-          { id: 'VH-009', action: '通过', operator: '王敏', role: '企业管理员 · 合规部', time: '2026-06-20 14:10', comment: '准入通过：有效期至 2027-06-19。' },
+          { id: 'VH-009', action: '通过', operator: '王敏', role: '企业管理员 · 合规部', time: '2026-06-20 14:10', comment: '审核通过：已准入（长期有效）。' },
           { id: 'VH-008', action: '提交', operator: '钱薇', role: '服务提供商', time: '2026-06-18 11:00' },
           { id: 'VH-007', action: '发起', operator: '钱薇', role: '服务提供商', time: '2026-06-10 09:30' },
           { id: 'VH-006', action: '创建任务', operator: '王敏', role: '企业管理员 · 合规部', time: '2026-06-10 09:28' },
@@ -400,8 +364,6 @@ function seedRecords(): VendorAccessRecord[] {
       reviewedAt: '2026-06-20 14:10',
       reviewedBy: '王敏',
       approvedAt: '2026-06-20 14:10',
-      effectiveFrom: '2026-06-20',
-      effectiveTo: '2027-06-19',
       attachments: FULL_MATERIALS,
     },
     // VA-004 朗盛→东方恒业：审核中（差异化模板 9 类项演示；朗盛侧可审核）
@@ -419,29 +381,25 @@ function seedRecords(): VendorAccessRecord[] {
       admissionCode: 'DF5HC9QM',
       claimedAt: '2026-09-17 11:00',
       submittedAt: '2026-09-18 16:40',
-      itemResponses: { 'f-social-count': '12', 'f-vendor-type': '一类推广服务商（CSO）' },
       attachments: {
-        license: ['东方恒业-营业执照.pdf'],
-        'legal-id': ['东方恒业-法人身份证.pdf'],
-        social: ['东方恒业-社保证明.pdf'],
-        labor: ['东方恒业-劳动合同.pdf'],
-        lease: ['东方恒业-房屋租赁证明.pdf'],
-        photos: ['东方恒业-实地照片-门口.jpg', '东方恒业-实地照片-内部.jpg', '东方恒业-实地照片-工位.jpg'],
-        integrity: ['东方恒业-廉洁合规承诺书.pdf'],
-        tax: ['东方恒业-完税证明.pdf'],
-        'finance-balance': ['东方恒业-资产负债表.pdf'],
-        'finance-income': ['东方恒业-利润表.pdf'],
-        'finance-cash': ['东方恒业-现金流量表.pdf'],
-        directors: ['东方恒业-企查查主要人员截图.png'],
+        'biz-license': ['东方恒业-营业执照.pdf'],
+        'drug-license': ['东方恒业-药品经营许可证.pdf'],
+        'bank-info': ['东方恒业-开户许可证.pdf'],
+        'legal-id': ['东方恒业-法定代表人身份证明.pdf'],
+        'poa': ['东方恒业-授权委托书-盖章版.pdf'],
+        'medical-quals': ['东方恒业-医学人员资质-执业医师证.jpg', '东方恒业-医学人员资质-医学学历证书.jpg', '东方恒业-医学人员资质-培训证书.jpg'],
+        'compliance-letter': ['东方恒业-朗盛合规承诺书-盖章版.pdf'],
+        'qaa': ['东方恒业-质量保证协议-盖章版.pdf'],
+        'directors': ['东方恒业-主要人员截图.png'],
       },
       createdBy: '朗盛合规部',
     },
-    // VA-005 百益→永泰：已驳回（终态演示）
+    // VA-005 百益→永泰：已驳回（按项退回演示；存量早期单据回退整单原因的兼容分支由 UI 保留）
     {
       ...baseTask({
         id: 'VA-005', pharma: PHARMA_BAIYI, provider: VENDOR_YONGTAI, template: T['org-pharma'][0],
         history: [
-          { id: 'VH-017', action: '驳回', operator: '王敏', role: '企业管理员 · 合规部', time: '2026-09-08 15:00', comment: '提交材料与既有合作主体信息不一致，本轮准入终止。' },
+          { id: 'VH-017', action: '驳回', operator: '王敏', role: '企业管理员 · 合规部', time: '2026-09-08 15:00', comment: '退回修改：2 项被驳回（授权委托书、质量保证协议），其余 9 项通过、无需重传。' },
           { id: 'VH-016', action: '提交', operator: '郑伟', role: '服务提供商', time: '2026-09-05 10:00' },
           { id: 'VH-015', action: '发起', operator: '郑伟', role: '服务提供商', time: '2026-09-01 09:00' },
           { id: 'VH-014', action: '创建任务', operator: '王敏', role: '企业管理员 · 合规部', time: '2026-09-01 08:58' },
@@ -454,8 +412,17 @@ function seedRecords(): VendorAccessRecord[] {
       submittedAt: '2026-09-05 10:00',
       reviewedAt: '2026-09-08 15:00',
       reviewedBy: '王敏',
-      rejectionReason: '提交材料与既有合作主体信息不一致（营业执照与合作关系登记主体不符），本轮准入终止；如需继续合作请联系本厂合规部重新发起任务。',
       attachments: FULL_MATERIALS,
+      itemVerdicts: {
+        'biz-license': { verdict: 'pass' },
+        'drug-license': { verdict: 'pass' },
+        'bank-info': { verdict: 'pass' },
+        'legal-id': { verdict: 'pass' },
+        'poa': { verdict: 'reject', reason: '授权委托书未加盖公章且委托日期为空，请重新出具并上传。' },
+        'medical-quals': { verdict: 'pass' },
+        'compliance-letter': { verdict: 'pass' },
+        'qaa': { verdict: 'reject', reason: '质量保证协议缺少双方签章页，请补盖章后重新上传。' },
+      },
     },
     // VA-006 百益→智联：已撤回（撤回原因展示）
     {
@@ -491,7 +458,7 @@ function seedRecords(): VendorAccessRecord[] {
       ...baseTask({
         id: 'VA-008', pharma: PHARMA_BAIYI, provider: VENDOR_TAIHE, template: T['org-pharma'][0],
         history: [
-          { id: 'VH-025', action: '通过', operator: '赵宁', role: '企业管理员 · 合规部', time: '2026-08-05 11:20', comment: '准入通过：有效期 2026-08-05 至 2027-08-04；已同步创建合作关系。' },
+          { id: 'VH-025', action: '通过', operator: '赵宁', role: '企业管理员 · 合规部', time: '2026-08-05 11:20', comment: '审核通过：已准入（长期有效）；已同步创建合作关系。' },
           { id: 'VH-024', action: '提交', operator: '骆佳', role: '服务提供商', time: '2026-08-01 14:30' },
           { id: 'VH-023', action: '发起', operator: '骆佳', role: '服务提供商', time: '2026-07-28 09:10' },
           { id: 'VH-022', action: '创建任务', operator: '赵宁', role: '企业管理员 · 合规部', time: '2026-07-28 09:08' },
@@ -505,8 +472,6 @@ function seedRecords(): VendorAccessRecord[] {
       reviewedAt: '2026-08-05 11:20',
       reviewedBy: '赵宁',
       approvedAt: '2026-08-05 11:20',
-      effectiveFrom: '2026-08-05',
-      effectiveTo: '2027-08-04',
       attachments: FULL_MATERIALS,
       createdBy: '赵宁',
     },
@@ -515,7 +480,7 @@ function seedRecords(): VendorAccessRecord[] {
       ...baseTask({
         id: 'VA-009', pharma: PHARMA_BAIYI, provider: VENDOR_EAST, template: T['org-pharma'][0],
         history: [
-          { id: 'VH-029', action: '通过', operator: '王敏', role: '企业管理员 · 合规部', time: '2026-03-10 15:40', comment: '年度复检通过：有效期 2026-03-10 至 2027-03-09。' },
+          { id: 'VH-029', action: '通过', operator: '王敏', role: '企业管理员 · 合规部', time: '2026-03-10 15:40', comment: '年度复检审核通过：已准入（长期有效）。' },
           { id: 'VH-028', action: '提交', operator: '陈伟', role: '服务提供商', time: '2026-03-06 10:15' },
           { id: 'VH-027', action: '发起', operator: '陈伟', role: '服务提供商', time: '2026-02-25 09:00' },
           { id: 'VH-026', action: '创建任务', operator: '王敏', role: '企业管理员 · 合规部', time: '2026-02-25 08:58' },
@@ -529,8 +494,6 @@ function seedRecords(): VendorAccessRecord[] {
       reviewedAt: '2026-03-10 15:40',
       reviewedBy: '王敏',
       approvedAt: '2026-03-10 15:40',
-      effectiveFrom: '2026-03-10',
-      effectiveTo: '2027-03-09',
       attachments: FULL_MATERIALS,
     },
     // VA-010 百益→康晟云服：已准入但合同未归档（合同管理「待上传」演示行之二；
@@ -539,7 +502,7 @@ function seedRecords(): VendorAccessRecord[] {
       ...baseTask({
         id: 'VA-010', pharma: PHARMA_BAIYI, provider: VENDOR_KANGSHENG, template: T['org-pharma'][0],
         history: [
-          { id: 'VH-033', action: '通过', operator: '王敏', role: '企业管理员 · 合规部', time: '2026-05-12 14:20', comment: '准入通过：有效期 2026-05-12 至 2027-05-11。' },
+          { id: 'VH-033', action: '通过', operator: '王敏', role: '企业管理员 · 合规部', time: '2026-05-12 14:20', comment: '审核通过：已准入（长期有效）。' },
           { id: 'VH-032', action: '提交', operator: '孙嘉', role: '服务提供商', time: '2026-05-10 16:40' },
           { id: 'VH-031', action: '发起', operator: '孙嘉', role: '服务提供商', time: '2026-05-06 09:15' },
           { id: 'VH-030', action: '创建任务', operator: '王敏', role: '企业管理员 · 合规部', time: '2026-05-06 09:12' },
@@ -553,8 +516,6 @@ function seedRecords(): VendorAccessRecord[] {
       reviewedAt: '2026-05-12 14:20',
       reviewedBy: '王敏',
       approvedAt: '2026-05-12 14:20',
-      effectiveFrom: '2026-05-12',
-      effectiveTo: '2027-05-11',
       attachments: FULL_MATERIALS,
     },
     // VA-011 百益→永泰汇通：已准入但合同未归档（合同管理「待上传」演示行之三；
@@ -563,7 +524,7 @@ function seedRecords(): VendorAccessRecord[] {
       ...baseTask({
         id: 'VA-011', pharma: PHARMA_BAIYI, provider: VENDOR_YONGTAI, template: T['org-pharma'][0],
         history: [
-          { id: 'VH-037', action: '通过', operator: '赵宁', role: '企业管理员 · 合规部', time: '2026-08-20 10:05', comment: '准入通过：有效期 2026-08-20 至 2027-08-19。' },
+          { id: 'VH-037', action: '通过', operator: '赵宁', role: '企业管理员 · 合规部', time: '2026-08-20 10:05', comment: '审核通过：已准入（长期有效）。' },
           { id: 'VH-036', action: '提交', operator: '郑伟', role: '服务提供商', time: '2026-08-18 11:30' },
           { id: 'VH-035', action: '发起', operator: '郑伟', role: '服务提供商', time: '2026-08-15 09:40' },
           { id: 'VH-034', action: '创建任务', operator: '赵宁', role: '企业管理员 · 合规部', time: '2026-08-15 09:38' },
@@ -577,8 +538,6 @@ function seedRecords(): VendorAccessRecord[] {
       reviewedAt: '2026-08-20 10:05',
       reviewedBy: '赵宁',
       approvedAt: '2026-08-20 10:05',
-      effectiveFrom: '2026-08-20',
-      effectiveTo: '2027-08-19',
       attachments: FULL_MATERIALS,
       createdBy: '赵宁',
     },
@@ -615,17 +574,14 @@ function seedRecords(): VendorAccessRecord[] {
       claimedAt: '2026-10-10 10:02',
       submittedAt: '2026-10-14 11:20',
       attachments: {
-        license: ['智联科技-营业执照.pdf'],
-        'legal-id': ['智联科技-法人身份证.pdf'],
-        social: ['智联科技-社保证明.pdf'],
-        labor: ['智联科技-劳动合同.pdf'],
-        lease: ['智联科技-房屋租赁证明.pdf'],
-        photos: ['智联科技-实地照片-门口.jpg', '智联科技-实地照片-内部.jpg', '智联科技-实地照片-工位.jpg'],
-        integrity: ['智联科技-廉洁合规承诺书-盖章版.pdf'],
-        tax: ['智联科技-完税证明.pdf'],
-        'finance-balance': ['智联科技-资产负债表.pdf'],
-        'finance-income': ['智联科技-利润表.pdf'],
-        'finance-cash': ['智联科技-现金流量表.pdf'],
+        'biz-license': ['智联科技-营业执照.pdf'],
+        'drug-license': ['智联科技-药品经营许可证.pdf'],
+        'bank-info': ['智联科技-开户许可证.pdf'],
+        'legal-id': ['智联科技-法定代表人身份证明.pdf'],
+        'poa': ['智联科技-授权委托书-盖章版.pdf'],
+        'medical-quals': ['智联科技-医学人员资质-执业医师证.jpg', '智联科技-医学人员资质-医学学历证书.jpg'],
+        'compliance-letter': ['智联科技-合规承诺书-盖章版.pdf'],
+        'qaa': ['智联科技-质量保证协议-盖章版.pdf'],
       },
       createdBy: '赵宁',
     },
@@ -635,7 +591,7 @@ function seedRecords(): VendorAccessRecord[] {
       ...baseTask({
         id: 'VA-014', pharma: PHARMA_BAIYI, provider: VENDOR_EAST, template: T['org-pharma'][0],
         history: [
-          { id: 'VH-047', action: '驳回', operator: '赵宁', role: '企业管理员 · 合规部', time: '2026-10-15 16:20', comment: '退回修改：2 项被驳回（社保缴纳证明（近三个月）、经营实地照片），其余 11 项通过、无需重传。' },
+          { id: 'VH-047', action: '驳回', operator: '赵宁', role: '企业管理员 · 合规部', time: '2026-10-15 16:20', comment: '退回修改：2 项被驳回（医学相关人员资质证明、质量保证协议），其余 9 项通过、无需重传。' },
           { id: 'VH-046', action: '提交', operator: '陈伟', role: '服务提供商', time: '2026-10-12 14:10' },
           { id: 'VH-045', action: '发起', operator: '陈伟', role: '服务提供商', time: '2026-10-11 09:33' },
           { id: 'VH-044', action: '创建任务', operator: '王敏', role: '企业管理员 · 合规部', time: '2026-10-11 09:30' },
@@ -650,19 +606,14 @@ function seedRecords(): VendorAccessRecord[] {
       reviewedBy: '赵宁',
       attachments: FULL_MATERIALS,
       itemVerdicts: {
-        license: { verdict: 'pass' },
-        'open-account': { verdict: 'pass' },
+        'biz-license': { verdict: 'pass' },
+        'drug-license': { verdict: 'pass' },
+        'bank-info': { verdict: 'pass' },
         'legal-id': { verdict: 'pass' },
-        social: { verdict: 'reject', reason: '社保缴纳人数与劳动合同所列人员不一致，请补充人员对应说明或更新证明。' },
-        labor: { verdict: 'pass' },
-        lease: { verdict: 'pass' },
-        photos: { verdict: 'reject', reason: '实地照片未体现办公人员在岗，请补拍含人员的办公区近照。' },
-        system: { verdict: 'pass' },
-        integrity: { verdict: 'pass' },
-        tax: { verdict: 'pass' },
-        'finance-balance': { verdict: 'pass' },
-        'finance-income': { verdict: 'pass' },
-        'finance-cash': { verdict: 'pass' },
+        'poa': { verdict: 'pass' },
+        'medical-quals': { verdict: 'reject', reason: '资质证明照片不清晰且未体现人员姓名，请重新拍摄上传。' },
+        'compliance-letter': { verdict: 'pass' },
+        'qaa': { verdict: 'reject', reason: '质量保证协议缺少质量负责人签字页，请补充完整后重新上传。' },
       },
     },
   ];
@@ -718,7 +669,7 @@ export function validateApplication(
 // ─── Provider ─────────────────────────────────────────────────────────────────
 
 interface PersistState {
-  v: 9;
+  v: 11;
   pharmaTemplates: Record<string, PharmaAccessTemplate[]>;
   records: VendorAccessRecord[];
 }
@@ -728,7 +679,7 @@ function loadPersisted(): PersistState | null {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (!raw) return null;
     const parsed = JSON.parse(raw) as PersistState;
-    if (parsed.v !== 9 || !parsed.records || !parsed.pharmaTemplates) return null;
+    if (parsed.v !== 11 || !parsed.records || !parsed.pharmaTemplates) return null;
     return parsed;
   } catch {
     return null;
@@ -736,7 +687,7 @@ function loadPersisted(): PersistState | null {
 }
 
 export function VendorAccessProvider({ children }: { children: ReactNode }) {
-  const { principal, can, logAudit } = usePermission();
+  const { principal, can, previewReadOnly, logAudit } = usePermission();
   // 消息中心：审核结果投影给服务商侧具体收件人（收件人解析失败则静默丢弃，演示口径）
   const { push: mcPush } = useMessageCenter();
   const initial = useRef<PersistState | null>(null);
@@ -755,7 +706,7 @@ export function VendorAccessProvider({ children }: { children: ReactNode }) {
       seeded.current = false;
     }
     try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify({ v: 9, pharmaTemplates: templates, records }));
+      localStorage.setItem(STORAGE_KEY, JSON.stringify({ v: 11, pharmaTemplates: templates, records }));
     } catch {
       /* 忽略配额异常（原型数据量小） */
     }
@@ -794,9 +745,10 @@ export function VendorAccessProvider({ children }: { children: ReactNode }) {
     principal.realm === 'TENANT' && principal.tenantKind === 'pharma'
       ? '企业管理员 · 合规部'
       : '服务提供商';
-  const isVendorSide = can('vendor-access', 'submit');
-  const isReviewer = can('vendor-access', 'approve');
+  const isVendorSide = can('vendor-access', 'submit') && !previewReadOnly;
+  const isReviewer = can('vendor-access', 'approve') && !previewReadOnly;
   const canIssueTask = isReviewer && can('vendor-access', 'create');
+  const canEditTemplate = can('vendor-access', 'edit') && !previewReadOnly;
 
   const nextRecordId = useCallback(() => {
     const max = records.reduce((m, r) => Math.max(m, Number(r.id.replace(/[^0-9]/g, '')) || 0), 0);
@@ -854,6 +806,20 @@ export function VendorAccessProvider({ children }: { children: ReactNode }) {
 
   // ── 模板管理（药厂侧）──────────────────────────────────────────────────────
 
+  /** R16：模板内容增删改升版后，在途任务留痕记录「模板升级」事件（任务仍按创建时快照执行，不受影响） */
+  const markTemplateUpgraded = useCallback(
+    (templateId: string, templateName: string, newVersion: number) => {
+      setRecords((prev) =>
+        prev.map((r) =>
+          r.templateId === templateId && ['待领取', '待服务商提交', '审核中'].includes(r.status)
+            ? { ...r, history: pushHistory(r, '模板升级', `模板「${templateName}」升级至 V${newVersion}；本任务按创建时点快照执行，不受影响。`) }
+            : r,
+        ),
+      );
+    },
+    [pushHistory],
+  );
+
   const ensureTemplatesFor = useCallback(
     (pharmaTenantId: string): PharmaAccessTemplate[] => {
       const existing = templates[pharmaTenantId];
@@ -886,7 +852,7 @@ export function VendorAccessProvider({ children }: { children: ReactNode }) {
 
   const createTemplate = useCallback(
     (pharmaTenantId: string, name: string, init: TemplateInitSource): VendorAccessOpResult => {
-      if (!isReviewer || !can('vendor-access', 'edit')) return { ok: false, error: '当前角色无准入模板配置权限' };
+      if (!canEditTemplate) return { ok: false, error: '当前角色无准入模板配置权限' };
       const trimmed = name.trim();
       if (trimmed.length < 2) return { ok: false, error: '模板名称不能少于 2 个字符' };
       const list = templates[pharmaTenantId] ?? [];
@@ -904,12 +870,12 @@ export function VendorAccessProvider({ children }: { children: ReactNode }) {
       auditAccess('新建准入模板', `${tenantById(pharmaTenantId)?.name ?? pharmaTenantId} · ${trimmed}`, `初始化方式：${init.type === 'blank' ? '空白' : init.type === 'default' ? '系统默认模板' : '复制现有模板'}`, `${items.length} 项`);
       return { ok: true };
     },
-    [auditAccess, can, isReviewer, mutateTemplates, operator.name, templates],
+    [auditAccess, canEditTemplate, mutateTemplates, operator.name, templates],
   );
 
   const renameTemplate = useCallback(
     (pharmaTenantId: string, templateId: string, name: string): VendorAccessOpResult => {
-      if (!can('vendor-access', 'edit')) return { ok: false, error: '当前角色无准入模板配置权限' };
+      if (!canEditTemplate) return { ok: false, error: '当前角色无准入模板配置权限' };
       const trimmed = name.trim();
       if (trimmed.length < 2) return { ok: false, error: '模板名称不能少于 2 个字符' };
       const list = templates[pharmaTenantId] ?? [];
@@ -918,12 +884,12 @@ export function VendorAccessProvider({ children }: { children: ReactNode }) {
       auditAccess('重命名准入模板', trimmed, '模板重命名');
       return { ok: true };
     },
-    [auditAccess, can, mutateTemplates, operator.name, templates],
+    [auditAccess, canEditTemplate, mutateTemplates, operator.name, templates],
   );
 
   const deleteTemplate = useCallback(
     (pharmaTenantId: string, templateId: string): VendorAccessOpResult => {
-      if (!can('vendor-access', 'edit')) return { ok: false, error: '当前角色无准入模板配置权限' };
+      if (!canEditTemplate) return { ok: false, error: '当前角色无准入模板配置权限' };
       const list = templates[pharmaTenantId] ?? [];
       const target = list.find((t) => t.id === templateId);
       if (!target) return { ok: false, error: '模板不存在' };
@@ -932,12 +898,12 @@ export function VendorAccessProvider({ children }: { children: ReactNode }) {
       auditAccess('删除准入模板', target.name, '模板删除', `${target.items.length} 项一并移除`);
       return { ok: true };
     },
-    [auditAccess, can, mutateTemplates, templates],
+    [auditAccess, canEditTemplate, mutateTemplates, templates],
   );
 
   const enableTemplate = useCallback(
     (pharmaTenantId: string, templateId: string): VendorAccessOpResult => {
-      if (!can('vendor-access', 'edit')) return { ok: false, error: '当前角色无准入模板配置权限' };
+      if (!canEditTemplate) return { ok: false, error: '当前角色无准入模板配置权限' };
       const list = templates[pharmaTenantId] ?? [];
       const target = list.find((t) => t.id === templateId);
       if (!target) return { ok: false, error: '模板不存在' };
@@ -950,14 +916,16 @@ export function VendorAccessProvider({ children }: { children: ReactNode }) {
       auditAccess('切换启用准入模板', `${tenantById(pharmaTenantId)?.name ?? pharmaTenantId} · ${target.name}`, '模板启用切换', `启用「${target.name}」${current ? `，停用「${current.name}」` : ''}；在途任务按创建时点快照不受影响`);
       return { ok: true };
     },
-    [auditAccess, can, mutateTemplates, operator.name, templates],
+    [auditAccess, canEditTemplate, mutateTemplates, operator.name, templates],
   );
 
   const saveItem = useCallback(
     (pharmaTenantId: string, templateId: string, item: AccessTemplateItem): VendorAccessOpResult => {
-      if (!can('vendor-access', 'edit')) return { ok: false, error: '当前角色无准入模板配置权限' };
+      if (!canEditTemplate) return { ok: false, error: '当前角色无准入模板配置权限' };
       if (!item.name.trim()) return { ok: false, error: '请填写项名称' };
       if (item.kind === 'checklist') return { ok: false, error: '核查项为系统内置内容，不可新增或修改' };
+      // 「核查清单」分组为系统内置核查项专用（文档 STb8Kz 字段表）：手工材料项不能使用
+      if (item.group.trim() === '核查清单') return { ok: false, error: '「核查清单」分组为系统内置核查项专用，手工材料项不可使用' };
       if (item.kind === 'form-select' && (item.options?.length ?? 0) < 2) {
         return { ok: false, error: '单选项须配置至少 2 个选项' };
       }
@@ -965,6 +933,7 @@ export function VendorAccessProvider({ children }: { children: ReactNode }) {
       const template = list.find((t) => t.id === templateId);
       if (!template) return { ok: false, error: '模板不存在' };
       const exists = template.items.some((i) => i.key === item.key);
+      const newVersion = (template.version ?? 1) + 1;
       mutateTemplates(pharmaTenantId, (l) =>
         l.map((t) =>
           t.id === templateId
@@ -972,40 +941,43 @@ export function VendorAccessProvider({ children }: { children: ReactNode }) {
                 ...t,
                 items: exists ? t.items.map((i) => (i.key === item.key ? item : i)) : [...t.items, item],
                 knownGroups: [...new Set([...(t.knownGroups ?? []), item.group])],
-                version: (t.version ?? 1) + 1,
+                version: newVersion,
                 updatedAt: stamp(),
                 updatedBy: operator.name,
               }
             : t,
         ),
       );
-      auditAccess(exists ? '修改准入项' : '新增准入项', `${template.name} · ${item.name}`, `${exists ? '修改' : '新增'}${kindLabel(item.kind)}（模板升版 V${(template.version ?? 1) + 1}）`, item.required ? '必传/必填' : '选传/选填');
+      auditAccess(exists ? '修改准入项' : '新增准入项', `${template.name} · ${item.name}`, `${exists ? '修改' : '新增'}${kindLabel(item.kind)}（模板升版 V${newVersion}）`, item.required ? '必传/必填' : '选传/选填');
+      markTemplateUpgraded(templateId, template.name, newVersion);
       return { ok: true };
     },
-    [auditAccess, can, mutateTemplates, operator.name, templates],
+    [auditAccess, canEditTemplate, markTemplateUpgraded, mutateTemplates, operator.name, templates],
   );
 
   const removeItem = useCallback(
     (pharmaTenantId: string, templateId: string, itemKey: string): VendorAccessOpResult => {
-      if (!can('vendor-access', 'edit')) return { ok: false, error: '当前角色无准入模板配置权限' };
+      if (!canEditTemplate) return { ok: false, error: '当前角色无准入模板配置权限' };
       const list = templates[pharmaTenantId] ?? [];
       const template = list.find((t) => t.id === templateId);
       if (!template) return { ok: false, error: '模板不存在' };
       const target = template.items.find((i) => i.key === itemKey);
       if (!target) return { ok: false, error: '准入项不存在' };
       if (target.kind === 'checklist') return { ok: false, error: '核查项为系统内置内容，不可删除' };
+      const newVersion = (template.version ?? 1) + 1;
       mutateTemplates(pharmaTenantId, (l) =>
-        l.map((t) => (t.id === templateId ? { ...t, items: t.items.filter((i) => i.key !== itemKey), version: (t.version ?? 1) + 1, updatedAt: stamp(), updatedBy: operator.name } : t)),
+        l.map((t) => (t.id === templateId ? { ...t, items: t.items.filter((i) => i.key !== itemKey), version: newVersion, updatedAt: stamp(), updatedBy: operator.name } : t)),
       );
-      auditAccess('删除准入项', `${template.name} · ${target.name}`, `删除模板项（模板升版 V${(template.version ?? 1) + 1}）`);
+      auditAccess('删除准入项', `${template.name} · ${target.name}`, `删除模板项（模板升版 V${newVersion}）`);
+      markTemplateUpgraded(templateId, template.name, newVersion);
       return { ok: true };
     },
-    [auditAccess, can, mutateTemplates, operator.name, templates],
+    [auditAccess, canEditTemplate, markTemplateUpgraded, mutateTemplates, operator.name, templates],
   );
 
   const removeGroup = useCallback(
     (pharmaTenantId: string, templateId: string, group: string): VendorAccessOpResult => {
-      if (!can('vendor-access', 'edit')) return { ok: false, error: '当前角色无准入模板配置权限' };
+      if (!canEditTemplate) return { ok: false, error: '当前角色无准入模板配置权限' };
       const list = templates[pharmaTenantId] ?? [];
       const template = list.find((t) => t.id === templateId);
       if (!template) return { ok: false, error: '模板不存在' };
@@ -1013,6 +985,7 @@ export function VendorAccessProvider({ children }: { children: ReactNode }) {
       if (groupItems.length === 0) return { ok: false, error: '该大项不存在' };
       if (groupItems.some((i) => i.kind === 'checklist')) return { ok: false, error: '该大项包含系统内置核查项，不可整组删除' };
       const requiredCount = groupItems.filter((i) => i.required).length;
+      const newVersion = (template.version ?? 1) + 1;
       mutateTemplates(pharmaTenantId, (l) =>
         l.map((t) =>
           t.id === templateId
@@ -1021,22 +994,23 @@ export function VendorAccessProvider({ children }: { children: ReactNode }) {
                 // 组名保留在 knownGroups：删除后新建项仍可重新选择该大项
                 items: t.items.filter((i) => i.group !== group),
                 knownGroups: [...new Set([...(t.knownGroups ?? []), group])],
-                version: (t.version ?? 1) + 1,
+                version: newVersion,
                 updatedAt: stamp(),
                 updatedBy: operator.name,
               }
             : t,
         ),
       );
-      auditAccess('删除准入大项', `${template.name} · ${group}`, `整组删除 ${groupItems.length} 项（必传 ${requiredCount} 项，模板升版 V${(template.version ?? 1) + 1}）`, '组名已保留，新建项时可重新选择');
+      auditAccess('删除准入大项', `${template.name} · ${group}`, `整组删除 ${groupItems.length} 项（必传 ${requiredCount} 项，模板升版 V${newVersion}）`, '组名已保留，新建项时可重新选择');
+      markTemplateUpgraded(templateId, template.name, newVersion);
       return { ok: true };
     },
-    [auditAccess, can, mutateTemplates, operator.name, templates],
+    [auditAccess, canEditTemplate, markTemplateUpgraded, mutateTemplates, operator.name, templates],
   );
 
   const moveItem = useCallback(
     (pharmaTenantId: string, templateId: string, itemKey: string, dir: -1 | 1): VendorAccessOpResult => {
-      if (!can('vendor-access', 'edit')) return { ok: false, error: '当前角色无准入模板配置权限' };
+      if (!canEditTemplate) return { ok: false, error: '当前角色无准入模板配置权限' };
       const list = templates[pharmaTenantId] ?? [];
       const template = list.find((t) => t.id === templateId);
       if (!template) return { ok: false, error: '模板不存在' };
@@ -1046,10 +1020,14 @@ export function VendorAccessProvider({ children }: { children: ReactNode }) {
       const items = [...template.items];
       const [moved] = items.splice(idx, 1);
       items.splice(to, 0, moved);
-      mutateTemplates(pharmaTenantId, (l) => l.map((t) => (t.id === templateId ? { ...t, items, updatedAt: stamp(), updatedBy: operator.name } : t)));
+      // R16：审查项内容有任何增删改版本自动 +1（排序调整属内容变更）
+      const newVersion = (template.version ?? 1) + 1;
+      mutateTemplates(pharmaTenantId, (l) => l.map((t) => (t.id === templateId ? { ...t, items, version: newVersion, updatedAt: stamp(), updatedBy: operator.name } : t)));
+      auditAccess('调整准入项排序', `${template.name} · ${moved.name}`, `排序${dir === -1 ? '上移' : '下移'}（模板升版 V${newVersion}）`);
+      markTemplateUpgraded(templateId, template.name, newVersion);
       return { ok: true };
     },
-    [can, mutateTemplates, operator.name, templates],
+    [auditAccess, canEditTemplate, markTemplateUpgraded, mutateTemplates, operator.name, templates],
   );
 
   // ── 药厂：任务发起（准入码制）与流转 ───────────────────────────────────────
@@ -1062,6 +1040,7 @@ export function VendorAccessProvider({ children }: { children: ReactNode }) {
       if (!input.templateId) return { ok: false, error: '请选择材料模板' };
       const template = (templates[myPharmaTenantId] ?? []).find((t) => t.id === input.templateId);
       if (!template) return { ok: false, error: '所选模板不存在' };
+      if (!template.enabled) return { ok: false, error: '所选模板已停用，不可发起准入任务' };
       if (template.items.length === 0) return { ok: false, error: '所选模板为空模板，请先在「准入模板」中配置准入项' };
       const pharmaName = principal.realm === 'TENANT' ? principal.tenantName : myPharmaTenantId;
       const now = stamp();
@@ -1118,17 +1097,36 @@ export function VendorAccessProvider({ children }: { children: ReactNode }) {
             .filter((r) => r.status === '待领取')
             .sort((a, b) => (a.createdAt ?? '').localeCompare(b.createdAt ?? ''))[0]
         : records.find((r) => r.admissionCode === key);
-      if (!task) return { ok: false, error: '准入码不存在，请与药厂核对' };
+      if (!task) return { ok: false, error: '准入码不存在，请向药厂核对后重新输入' };
       if (task.status !== '待领取') return { ok: false, error: '该准入码已被使用或已失效' };
-      // 同方向在途拦截：该药厂 × 本服务商已有待服务商提交/审核中任务时不允许重复发起
+      // 同方向合作状态拦截：已合作中或已暂停时不再走重复准入
+      const existingRel = relationshipBetween(task.pharmaTenantId, myTenantId);
+      if (existingRel?.status === 'active') {
+        return {
+          ok: false,
+          error: `贵司与「${task.pharmaName}」已在合作中（${existingRel.source === 'manual' ? '外部已准入' : '已完成准入'}），无需重复准入`,
+        };
+      }
+      if (existingRel?.status === 'paused') {
+        return {
+          ok: false,
+          error: `贵司与「${task.pharmaName}」的合作当前处于暂停状态，请由药厂在合作关系中恢复合作，无需重新准入`,
+        };
+      }
+      // 同方向在途拦截：该药厂 × 本服务商已有待服务商提交/审核中/已驳回任务时不允许重复发起
       const open = records.find(
         (r) =>
           r.pharmaTenantId === task.pharmaTenantId &&
           r.providerTenantId === myTenantId &&
-          ['待服务商提交', '审核中'].includes(r.status),
+          ['待服务商提交', '审核中', '已驳回'].includes(r.status),
       );
       if (open) {
-        return { ok: false, error: `您与「${task.pharmaName}」已有在途准入任务（${open.status}），请在原任务上继续；该准入码未消耗，可由药厂重新安排` };
+        return {
+          ok: false,
+          error: open.status === '已驳回'
+            ? `与「${task.pharmaName}」存在被驳回待修改的准入任务，请直接在原任务中修改重提或由药厂撤回`
+            : `与「${task.pharmaName}」已存在在途准入任务（每家药厂同一时间只允许一条在途），请先完成或由药厂撤回`,
+        };
       }
       const now = stamp();
       setRecords((prev) =>
@@ -1147,7 +1145,7 @@ export function VendorAccessProvider({ children }: { children: ReactNode }) {
   const withdrawTask = useCallback(
     (taskId: string, reason?: string): VendorAccessOpResult => {
       if (!canIssueTask) return { ok: false, error: '当前角色无撤回任务权限' };
-      const g = pharmaGuard(taskId, ['待领取', '待服务商提交', '审核中'], '撤回任务');
+      const g = pharmaGuard(taskId, ['待领取', '待服务商提交', '审核中', '已驳回'], '撤回任务');
       if (g.error || !g.task) return { ok: false, error: g.error };
       const trimmed = (reason ?? '').trim();
       const task = g.task;
@@ -1174,8 +1172,11 @@ export function VendorAccessProvider({ children }: { children: ReactNode }) {
       if (unmarked.length) return { ok: false, error: `还有 ${unmarked.length} 项未标记结论（${unmarked.map((i) => i.name).join('、')}）` };
       const rejects = reviewable.filter((i) => byKey.get(i.key)?.verdict === 'reject');
       if (!rejects.length) return { ok: false, error: '全部项均已标记通过，请直接「审核通过」' };
-      const noReason = rejects.filter((i) => !(byKey.get(i.key)?.reason ?? '').trim());
-      if (noReason.length) return { ok: false, error: `驳回项须填写原因（${noReason.map((i) => i.name).join('、')}）` };
+      // R7：驳回项必须逐项填写原因，至少 5 个字（不足视为未填写原因）
+      const noReason = rejects.filter((i) => (byKey.get(i.key)?.reason ?? '').trim().length < 5);
+      if (noReason.length) {
+        return { ok: false, error: `尚有 ${noReason.length} 个驳回项未填写原因（至少 5 字）：${noReason.map((i) => i.name).join('、')}` };
+      }
       const verdictMap: Record<string, AccessItemVerdict> = {};
       for (const i of reviewable) {
         const v = byKey.get(i.key)!;
@@ -1221,20 +1222,22 @@ export function VendorAccessProvider({ children }: { children: ReactNode }) {
     [auditAccess, isReviewer, operator.name, pharmaGuard, pushHistory, mcPush],
   );
 
+  /** 药厂：审核通过（审核中 → 已准入；不填任何日期，确认即通过，长期有效；合作关系幂等联动） */
   const approveTask = useCallback(
-    (taskId: string, effectiveFrom: string, effectiveTo: string): VendorAccessOpResult => {
+    (taskId: string): VendorAccessOpResult => {
       if (!isReviewer) return { ok: false, error: '当前角色无准入审核权限' };
       const g = pharmaGuard(taskId, ['审核中'], '审核通过');
       if (g.error || !g.task) return { ok: false, error: g.error };
-      if (!effectiveFrom || !effectiveTo) return { ok: false, error: '请设置准入有效期' };
-      if (effectiveTo < effectiveFrom) return { ok: false, error: '有效期截止日期不能早于起始日期' };
       const task = g.task;
       // 审核中任务必已发起（providerTenantId 有值）；防御式校验
       if (!task.providerTenantId) return { ok: false, error: '任务未绑定服务商，无法审核（本地模拟数据异常）' };
-      // 准入→合作联动：通过时创建/激活合作关系，关系已存在时幂等返回
+      // 准入→合作联动：通过前校验对方平台服务正常，随后创建/激活合作关系
       const providerTenant = tenantById(task.providerTenantId);
       if (!providerTenant) {
-        return { ok: false, error: `未找到「${task.vendorName || task.providerTenantId}」的服务商租户登记，无法核对合作关系（本地模拟数据缺失）` };
+        return { ok: false, error: `未找到「${task.vendorName || task.providerTenantId}」的服务商企业登记，无法核对合作关系` };
+      }
+      if (!tenantLoginAllowed(task.providerTenantId)) {
+        return { ok: false, error: '对方平台服务已暂停，暂不可通过准入' };
       }
       const coop = ensureRelationshipFromAccess({
         pharmaTenantId: task.pharmaTenantId,
@@ -1252,14 +1255,12 @@ export function VendorAccessProvider({ children }: { children: ReactNode }) {
                 reviewedAt: now,
                 reviewedBy: operator.name,
                 approvedAt: now,
-                effectiveFrom,
-                effectiveTo,
-                history: pushHistory(r, '通过', `准入通过：有效期 ${effectiveFrom} 至 ${effectiveTo}${coop.created ? '；已同步创建合作关系（本地模拟数据）' : ''}`),
+                history: pushHistory(r, '通过', `审核通过：已准入（长期有效，不设有效期起止）${coop.created ? '；已同步创建合作关系（来源：准入审核通过）' : ''}`),
               }
             : r,
         ),
       );
-      auditAccess('准入审核通过', `${task.pharmaName} × ${task.vendorName}`, '审核通过', `状态：审核中 → 已准入 · ${now} · 有效期 ${effectiveFrom} ~ ${effectiveTo}`);
+      auditAccess('准入审核通过', `${task.pharmaName} × ${task.vendorName}`, '审核通过（长期有效）', `状态：审核中 → 已准入 · ${now}`);
       if (coop.created) {
         auditAccess(
           '创建合作关系（准入联动）',
@@ -1278,7 +1279,7 @@ export function VendorAccessProvider({ children }: { children: ReactNode }) {
           tab: '通知',
           type: '准入',
           title: '准入已通过，合作关系已生效',
-          desc: `${task.pharmaName} · 有效期 ${effectiveFrom} 至 ${effectiveTo}`,
+          desc: `${task.pharmaName} · 已准入（长期有效）`,
           jump: true,
           target: { page: 'vendor-access' },
         });
@@ -1286,62 +1287,6 @@ export function VendorAccessProvider({ children }: { children: ReactNode }) {
       return { ok: true, coopCreated: !!coop.created };
     },
     [auditAccess, isReviewer, operator.name, pharmaGuard, pushHistory, mcPush],
-  );
-
-  const renewAdmission = useCallback(
-    (taskId: string, newEffectiveTo: string, reason: string): VendorAccessOpResult => {
-      if (!isReviewer) return { ok: false, error: '当前角色无准入管理权限' };
-      const g = pharmaGuard(taskId, ['已准入'], '续期');
-      if (g.error || !g.task) return { ok: false, error: g.error };
-      const trimmed = reason.trim();
-      if (trimmed.length < 5) return { ok: false, error: '续期原因不能少于 5 个字符' };
-      if (!newEffectiveTo) return { ok: false, error: '请选择新的有效期截止日期' };
-      const task = g.task;
-      if (newEffectiveTo <= (task.effectiveTo ?? '')) return { ok: false, error: '新有效期截止日期须晚于当前截止日期' };
-      const now = stamp();
-      setRecords((prev) =>
-        prev.map((r) => (r.id === taskId ? { ...r, effectiveTo: newEffectiveTo, history: pushHistory(r, '续期', `有效期延至 ${newEffectiveTo}；${trimmed}`) } : r)),
-      );
-      auditAccess('准入续期', `${task.pharmaName} × ${task.vendorName}`, trimmed, `有效期：至 ${task.effectiveTo ?? '—'} → 至 ${newEffectiveTo} · ${now}`);
-      return { ok: true };
-    },
-    [auditAccess, isReviewer, pharmaGuard, pushHistory],
-  );
-
-  const invalidateAdmission = useCallback(
-    (taskId: string, reason: string): VendorAccessOpResult => {
-      if (!isReviewer) return { ok: false, error: '当前角色无准入管理权限' };
-      const g = pharmaGuard(taskId, ['已准入'], '失效管理');
-      if (g.error || !g.task) return { ok: false, error: g.error };
-      const trimmed = reason.trim();
-      if (trimmed.length < 5) return { ok: false, error: '失效原因不能少于 5 个字符' };
-      const task = g.task;
-      const now = stamp();
-      setRecords((prev) =>
-        prev.map((r) => (r.id === taskId ? { ...r, status: '已失效', invalidationReason: trimmed, history: pushHistory(r, '失效', trimmed) } : r)),
-      );
-      auditAccess('准入失效管理', `${task.pharmaName} × ${task.vendorName}`, trimmed, `状态：已准入 → 已失效 · ${now}`);
-      return { ok: true };
-    },
-    [auditAccess, isReviewer, pharmaGuard, pushHistory],
-  );
-
-  const revokeAdmission = useCallback(
-    (taskId: string, reason: string): VendorAccessOpResult => {
-      if (!isReviewer) return { ok: false, error: '当前角色无准入管理权限' };
-      const g = pharmaGuard(taskId, ['已准入'], '撤销准入');
-      if (g.error || !g.task) return { ok: false, error: g.error };
-      const trimmed = reason.trim();
-      if (trimmed.length < 5) return { ok: false, error: '撤销原因不能少于 5 个字符' };
-      const task = g.task;
-      const now = stamp();
-      setRecords((prev) =>
-        prev.map((r) => (r.id === taskId ? { ...r, status: '已撤销', revocationReason: trimmed, history: pushHistory(r, '撤销', trimmed) } : r)),
-      );
-      auditAccess('撤销准入', `${task.pharmaName} × ${task.vendorName}`, trimmed, `状态：已准入 → 已撤销 · ${now}`);
-      return { ok: true };
-    },
-    [auditAccess, isReviewer, pharmaGuard, pushHistory],
   );
 
   // ── 服务商：任务内提交材料（不提供任何药厂搜索/自主发起能力）────────────────
@@ -1427,13 +1372,10 @@ export function VendorAccessProvider({ children }: { children: ReactNode }) {
       withdrawTask,
       rejectTask,
       approveTask,
-      renewAdmission,
-      invalidateAdmission,
-      revokeAdmission,
       submitTaskMaterial,
       claimTask,
     }),
-    [records, myTasks, ensureTemplatesFor, templatesOf, enabledTemplateOf, createTemplate, renameTemplate, deleteTemplate, enableTemplate, saveItem, removeItem, removeGroup, moveItem, createTask, regenerateCode, withdrawTask, rejectTask, approveTask, renewAdmission, invalidateAdmission, revokeAdmission, submitTaskMaterial, claimTask],
+    [records, myTasks, ensureTemplatesFor, templatesOf, enabledTemplateOf, createTemplate, renameTemplate, deleteTemplate, enableTemplate, saveItem, removeItem, removeGroup, moveItem, createTask, regenerateCode, withdrawTask, rejectTask, approveTask, submitTaskMaterial, claimTask],
   );
 
   return <VendorAccessContext.Provider value={value}>{children}</VendorAccessContext.Provider>;

@@ -8,6 +8,7 @@ import { Pagination } from "../../components/Pagination"
 import { formatCNY } from "../../context/TaskDataContext"
 import { formatCNYUpper, serviceCategoryLabel } from "../../constants"
 import { visitRecords } from "../../data/mockData"
+import { useProductNames } from "../../hooks/useProductNames"
 import type { SettlementLine, Task, WorkgroupSplit } from "../../types"
 import { SETTLEMENT_DECLARATION_TEXT } from "../../types"
 import { DetailStatus } from "./TaskDetailChrome"
@@ -43,6 +44,8 @@ export function PersonalAllocationDetail({
 }) {
   const [detailRow, setDetailRow] = useState<PersonalAllocationRow | null>(null)
   const [reassignRow, setReassignRow] = useState<PersonalAllocationRow | null>(null)
+  // 品种名称统一口径（显示用「完整通用名（商品名）」，数据里的品种键不变）
+  const productNames = useProductNames()
   const cells = useMemo(() => {
     const order: string[] = []
     const bySpecialist = new Map<string, PersonalAllocationRow[]>()
@@ -300,7 +303,7 @@ export function PersonalAllocationDetail({
           <div style={{ display: "grid", gap: 12 }}>
             <div style={{ fontSize: "var(--fs-13)", color: "#667085", lineHeight: 1.6 }}>
               将「{reassignRow.specialist}」名下未办工作量
-              （{reassignRow.variety ?? split.variety} · {reassignRow.region ?? split.region} ·{" "}
+              （{productNames.of(reassignRow.variety ?? split.variety)} · {reassignRow.region ?? split.region} ·{" "}
               {reassignRow.itemName} × {reassignRow.workload}）转移给其他合资格人员。
               仅转移未办工作：已提交成果保留原经办人，历史组名与金额不变。
             </div>
@@ -375,6 +378,18 @@ const visitEllipsis: React.CSSProperties = {
   whiteSpace: "nowrap",
 }
 
+/** 拜访记录的品种：统一显示名 + 实际品规（规格 · 包装），保留追溯实际品规所需的信息 */
+function VarietyWithSpec({ name, productNames }: { name: string; productNames: ReturnType<typeof useProductNames> }) {
+  const spec = productNames.specOf(name)
+  const label = productNames.of(name)
+  return (
+    <span style={visitEllipsis} title={spec ? `${label} · ${spec}` : label}>
+      {label}
+      {spec && <span style={{ color: "#98A2B3" }}> · {spec}</span>}
+    </span>
+  )
+}
+
 export function VisitRecordsTable({
   task,
   row,
@@ -386,6 +401,7 @@ export function VisitRecordsTable({
 }) {
   const [query, setQuery] = useState("")
   const [page, setPage] = useState(1)
+  const productNames = useProductNames()
   const records = useMemo(() => {
     const taskRecords = visitRecords.filter(
       (record) => record.taskId === task.id,
@@ -426,11 +442,12 @@ export function VisitRecordsTable({
           record.hospitalGrade,
           record.department,
           record.visitee,
-          record.variety,
           record.visitPeriod,
           record.startTime,
           record.endTime,
-        ].some((value) => value.toLowerCase().includes(keyword)),
+        ].some((value) => value.toLowerCase().includes(keyword)) ||
+        // 品种按 通用名 / 商品名 / 显示名 搜索
+        productNames.match(record.variety, keyword)
       )
     : records
   const totalPages = Math.max(
@@ -632,9 +649,7 @@ export function VisitRecordsTable({
                       {record.visitee}
                     </td>
                     <td style={visitTd}>
-                      <span style={visitEllipsis} title={record.variety}>
-                        {record.variety}
-                      </span>
+                      <VarietyWithSpec name={record.variety} productNames={productNames} />
                     </td>
                     <td style={visitTd}>
                       <Tag label={record.visitPeriod} color="brand" />
@@ -787,6 +802,7 @@ export function SettlementReceipt({
   onConfirm: () => void
 }) {
   const actual = bill.lines.reduce((sum, line) => sum + line.actualAmount, 0)
+  const productNames = useProductNames()
   return (
     <div
       style={{
@@ -826,7 +842,7 @@ export function SettlementReceipt({
         >
           {[
             ["结算单编号", bill.no],
-            ["服务品种", task.varieties.join("、")],
+            ["服务品种", task.varieties.map(productNames.of).join("、")],
             ["推广时段", `${task.startDate} ~ ${task.endDate}`],
             ["制单日", bill.createdAt],
             ["服务委托方", task.holderPharma],
@@ -879,7 +895,7 @@ export function SettlementReceipt({
                 >
                   {index + 1}
                 </td>
-                <td style={{ ...td, fontWeight: 600 }}>{line.variety}</td>
+                <td style={{ ...td, fontWeight: 600 }}>{productNames.of(line.variety)}</td>
                 <td style={{ ...td, color: "#64748B" }}>{line.serviceType}</td>
                 <td style={{ ...td, fontWeight: 600 }}>{line.serviceItem}</td>
                 <td

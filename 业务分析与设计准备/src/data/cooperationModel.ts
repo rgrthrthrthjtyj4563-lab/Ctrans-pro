@@ -1265,8 +1265,13 @@ export function ensureRelationshipFromAccess(input: {
   providerTenantId: string
   actor: string
 }): CoopOpResult & { created?: boolean } {
+  if (!tenantLoginAllowed(input.providerTenantId)) {
+    return { ok: false, error: "对方平台服务已暂停，暂不可建立或恢复合作", audits: [] }
+  }
+  const stamp = nowStampLocal()
   const rel = relationshipBetween(input.pharmaTenantId, input.providerTenantId)
   if (!rel) {
+    const createdReason = "准入审核通过自动建立合作"
     const created: ProviderPharmaRelationship = {
       id: `rel-access-${Date.now().toString(36)}`,
       pharmaTenantId: input.pharmaTenantId,
@@ -1274,6 +1279,9 @@ export function ensureRelationshipFromAccess(input: {
       effectiveFrom: todayIso(),
       status: "active",
       source: "access",
+      lastChangedAt: stamp,
+      lastChangedReason: createdReason,
+      statusLogs: [{ action: "created", at: stamp, actor: input.actor, reason: createdReason }],
     }
     commit({ relationships: [...state.relationships, created] })
     return {
@@ -1297,9 +1305,21 @@ export function ensureRelationshipFromAccess(input: {
     }
   }
   if (rel.status === "paused") {
+    const resumedReason = "准入审核通过联动恢复合作"
+    const log: RelationshipStatusLog = { action: "resumed", at: stamp, actor: input.actor, reason: resumedReason }
     commit({
       relationships: state.relationships.map((r) =>
-        r.id === rel.id ? { ...r, status: "active" as RelationshipStatus, pausedAt: undefined, pausedReason: undefined } : r,
+        r.id === rel.id
+          ? {
+              ...r,
+              status: "active" as RelationshipStatus,
+              pausedAt: undefined,
+              pausedReason: undefined,
+              lastChangedAt: stamp,
+              lastChangedReason: resumedReason,
+              statusLogs: [log, ...(r.statusLogs ?? [])],
+            }
+          : r,
       ),
     })
     return {
@@ -1312,6 +1332,7 @@ export function ensureRelationshipFromAccess(input: {
     }
   }
   // terminated：新建一条生效关系（历史终止关系保留供审计）
+  const recreatedReason = "准入审核通过重建合作周期"
   const created: ProviderPharmaRelationship = {
     id: `rel-access-${Date.now().toString(36)}`,
     pharmaTenantId: input.pharmaTenantId,
@@ -1319,6 +1340,9 @@ export function ensureRelationshipFromAccess(input: {
     effectiveFrom: todayIso(),
     status: "active",
     source: "access",
+    lastChangedAt: stamp,
+    lastChangedReason: recreatedReason,
+    statusLogs: [{ action: "created", at: stamp, actor: input.actor, reason: recreatedReason }],
   }
   commit({ relationships: [...state.relationships, created] })
   return {
@@ -1397,6 +1421,9 @@ export function importRelationshipsBatch(input: {
       return { ok: false, error: `名单内重复：${name}`, audits: [] }
     }
     seen.add(row.providerTenantId)
+    if (!tenantLoginAllowed(row.providerTenantId)) {
+      return { ok: false, error: `「${name}」对方平台服务已暂停，暂不能建立合作`, audits: [] }
+    }
     const rel = relationshipBetween(input.pharmaTenantId, row.providerTenantId)
     hadTerminatedOf.push(rel?.status === "terminated")
     if (rel?.status === "active") {
@@ -1408,6 +1435,7 @@ export function importRelationshipsBatch(input: {
   }
   // 第二遍：构建全部新关系，一次 commit（整批原子）
   const importedAt = nowStampLocal()
+  const createdReason = "外部已准入导入建立合作"
   const created: ProviderPharmaRelationship[] = input.rows.map((row) => ({
     id: `rel-manual-${Date.now().toString(36)}-${Math.floor(Math.random() * 10000)}`,
     pharmaTenantId: input.pharmaTenantId,
@@ -1415,6 +1443,9 @@ export function importRelationshipsBatch(input: {
     effectiveFrom: todayIso(),
     status: "active" as const,
     source: "manual" as const,
+    lastChangedAt: importedAt,
+    lastChangedReason: createdReason,
+    statusLogs: [{ action: "created", at: importedAt, actor: input.actor, reason: createdReason }],
     importMeta: {
       importBatchId: input.importBatchId,
       importedAt,

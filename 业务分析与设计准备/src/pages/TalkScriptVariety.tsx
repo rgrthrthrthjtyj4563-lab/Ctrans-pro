@@ -14,6 +14,8 @@ import {
   dupKeyOf,
   useTalkScript,
 } from '../context/TalkScriptContext';
+import { useProductNames } from '../hooks/useProductNames';
+import { resolveScriptProduct } from '../domain/scriptProduct';
 
 /**
  * 话术管理页（《话术管理功能需求文档》V1.1 · 依据高保真原型 v1.1 重构）
@@ -329,6 +331,8 @@ function ScriptDrawer({
 }) {
   const isView = mode === 'view';
   const prod = kind === 'product' ? (rec as ProductScript | null) : null;
+  // 品种名称统一口径：下拉与详情显示「完整通用名（商品名）」；保存值仍是字典里的品种名称
+  const productNames = useProductNames();
   const gen = kind === 'general' ? (rec as GeneralScript | null) : null;
   const isCoopScene = scene === '商业拜访';
   const [form, setForm] = useState<DrawerForm>({
@@ -462,7 +466,7 @@ function ScriptDrawer({
                       <option value="">请选择</option>
                       {SCRIPT_PRODUCTS.map((p) => (
                         <option key={p} value={p}>
-                          {p}
+                          {productNames.of(p)}
                         </option>
                       ))}
                     </select>
@@ -608,6 +612,8 @@ interface ImportRow {
   status: string;
   /** 空 = 可导入；否则为重复 / 字典 / 超长等校验未通过原因 */
   err: string;
+  /** 文件里该行「品种」列的原文（与识别结果不一致时用于提示） */
+  rawProduct?: string;
 }
 
 function ImportModal({
@@ -627,6 +633,7 @@ function ImportModal({
   const [fileName, setFileName] = useState('');
   const [rows, setRows] = useState<ImportRow[] | null>(null);
   const [failMsg, setFailMsg] = useState('');
+  const productNames = useProductNames();
   const fileRef = useRef<HTMLInputElement | null>(null);
 
   const validCount = rows?.filter((r) => !r.err).length ?? 0;
@@ -676,17 +683,29 @@ function ImportModal({
         });
         if (obj.status !== '启用' && obj.status !== '停用') obj.status = '启用';
         let err = '';
-        if (!SCRIPT_PRODUCTS.includes(obj.product as (typeof SCRIPT_PRODUCTS)[number])) err = '品种不在字典内，请核对模板';
-        else if (!(BIZ_CAT_MAP[scene] ?? []).includes(obj.bizCat)) err = '业务类别不在当前场景字典内';
+        let product = obj.product;
+        // 导入的「品种」列：字典精确匹配，或按品种档案唯一识别到字典项；歧义给出具体提示
+        const resolved = resolveScriptProduct(obj.product, SCRIPT_PRODUCTS, (name) => {
+          const hit = productNames.resolve(name);
+          if (hit.status === 'unique') return { status: 'unique', product: { id: hit.product.id, displayName: hit.product.displayName } };
+          if (hit.status === 'ambiguous') return { status: 'ambiguous', candidates: hit.candidates.map((c) => ({ id: c.id, displayName: c.displayName })) };
+          return { status: 'unknown' };
+        });
+        if (!resolved.ok) err = resolved.error;
+        else product = resolved.product;
+        if (!err && !(BIZ_CAT_MAP[scene] ?? []).includes(obj.bizCat)) err = '业务类别不在当前场景字典内';
         else if (obj.content.length > CONTENT_MAX) err = `话术内容超过 ${CONTENT_MAX} 字上限`;
         else if (!obj.content) err = '话术内容为空';
-        const key = dupKeyOf(scene, obj.product, obj.bizCat, obj.subCat, obj.content);
+        const key = dupKeyOf(scene, product, obj.bizCat, obj.subCat, obj.content);
         if (!err) {
           if (seenInFile.has(key)) err = '与文件内其他行重复';
           else if (existingKeys.has(key)) err = '与已有话术重复';
           seenInFile.add(key);
         }
-        return { lineNo: idx + 2, product: obj.product, bizCat: obj.bizCat, subCat: obj.subCat, feedback: obj.feedback, content: obj.content, status: obj.status, err };
+        return {
+          lineNo: idx + 2, product, rawProduct: obj.product, bizCat: obj.bizCat, subCat: obj.subCat,
+          feedback: obj.feedback, content: obj.content, status: obj.status, err,
+        };
       });
       setRows(checked);
     };
@@ -767,8 +786,14 @@ function ImportModal({
                         <tr key={r.lineNo} style={{ background: r.err ? 'var(--color-danger-bg)' : 'transparent' }}>
                           <td style={MONO}>{r.lineNo}</td>
                           {IMPORT_COLS.map((c) => (
-                            <td key={c.k} style={{ ...TD, maxWidth: 160, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={r[c.k] || undefined}>
-                              {r[c.k] || <span style={{ color: '#9CA3AF' }}>—</span>}
+                            <td
+                              key={c.k}
+                              style={{ ...TD, maxWidth: 160, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
+                              title={c.k === 'product' && r.rawProduct && productNames.of(r.product) !== r.rawProduct ? `文件原文：${r.rawProduct}` : r[c.k] || undefined}
+                            >
+                              {c.k === 'product' && !r.err
+                                ? (r.product ? productNames.of(r.product) : <span style={{ color: '#9CA3AF' }}>—</span>)
+                                : r[c.k] || <span style={{ color: '#9CA3AF' }}>—</span>}
                             </td>
                           ))}
                           <td style={TD}>
@@ -818,6 +843,9 @@ export function TalkScriptVariety({ addToast }: Props) {
     batchSetGeneralStatus,
     setAllGeneralStatus,
   } = useTalkScript();
+
+  // 品种名称统一口径：列表、筛选、停用提示、导出文件的「品种」用「完整通用名（商品名）」；保存值仍是字典名称
+  const productNames = useProductNames();
 
   // FR-02：默认进入"品种话术"Tab，默认子场景"终端拜访"
   const [tab, setTab] = useState<TabKey>('product');
@@ -939,7 +967,7 @@ export function TalkScriptVariety({ addToast }: Props) {
           确认停用该话术？停用后 App 端将不再展示（历史拜访记录不受影响）。
           <br />
           <span style={{ color: '#6B7280', fontSize: 'var(--fs-12)' }}>
-            {r.id} · {r.product} · {r.bizCat}
+            {r.id} · {productNames.of(r.product)} · {r.bizCat}
             {r.subCat ? ` / ${r.subCat}` : ''}：{r.content.slice(0, 40)}…
           </span>
         </>
@@ -1061,7 +1089,8 @@ export function TalkScriptVariety({ addToast }: Props) {
     const list = filtered as ProductScript[];
     const head = ['编号', '拜访场景', '品种', '业务类别', '类别细分', '客户反馈', '话术内容', '是否合作性话术', '管理状态', '创建时间', '更新时间'];
     const body = list.map((r) =>
-      [r.id, r.scene, r.product, r.bizCat, r.subCat, r.feedback, r.content, subScene === '商业拜访' ? r.isCoop ?? '' : '', r.status, r.createdAt, r.updatedAt]
+      // 「品种」列写页面显示的统一名称；导入按品种档案唯一识别，可原样导回
+      [r.id, r.scene, productNames.of(r.product), r.bizCat, r.subCat, r.feedback, r.content, subScene === '商业拜访' ? r.isCoop ?? '' : '', r.status, r.createdAt, r.updatedAt]
         .map(csvEsc)
         .join(','),
     );
@@ -1141,7 +1170,8 @@ export function TalkScriptVariety({ addToast }: Props) {
 
   /* —— 筛选区配置（按当前 Tab 动态渲染，FR-09） —— */
 
-  const filterDefs: { k: string; label: string; type: 'select' | 'input'; options?: string[]; ph?: string }[] =
+  // labelOf：下拉选项文字（品种用统一显示名）；勾选值仍是 options 里的名称
+  const filterDefs: { k: string; label: string; type: 'select' | 'input'; options?: string[]; ph?: string; labelOf?: (o: string) => string }[] =
     tab === 'general'
       ? [
           { k: 'category', label: '通用类别', type: 'select', options: [...GENERAL_CATS] },
@@ -1150,7 +1180,7 @@ export function TalkScriptVariety({ addToast }: Props) {
           { k: 'kw', label: '话术内容', type: 'input', ph: '搜索话术内容' },
         ]
       : [
-          { k: 'product', label: '品种', type: 'select', options: [...SCRIPT_PRODUCTS] },
+          { k: 'product', label: '品种', type: 'select', options: [...SCRIPT_PRODUCTS], labelOf: productNames.of },
           { k: 'bizCat', label: '业务类别', type: 'select', options: [...(BIZ_CAT_MAP[subScene] ?? [])] },
           { k: 'subCat', label: '类别细分', type: 'select', options: [...(filters.product.bizCat ? SUB_CAT_MAP[filters.product.bizCat] ?? [] : [])] },
           { k: 'feedback', label: '客户反馈', type: 'input', ph: '客户反馈关键词' },
@@ -1299,7 +1329,7 @@ export function TalkScriptVariety({ addToast }: Props) {
                     <option value="">全部</option>
                     {f.options?.map((o) => (
                       <option key={o} value={o}>
-                        {o}
+                        {f.labelOf?.(o) ?? o}
                       </option>
                     ))}
                   </select>
@@ -1428,8 +1458,8 @@ export function TalkScriptVariety({ addToast }: Props) {
                         </>
                       ) : (
                         <>
-                          <td style={{ ...TD, maxWidth: 180, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={p.product}>
-                            {p.product}
+                          <td style={{ ...TD, maxWidth: 180, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={productNames.of(p.product)}>
+                            {productNames.of(p.product)}
                           </td>
                           <td style={TD}>{p.bizCat}</td>
                           <td style={TD}>{dimOrDash(p.subCat)}</td>

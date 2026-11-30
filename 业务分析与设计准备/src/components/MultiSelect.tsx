@@ -12,6 +12,12 @@ import './MultiSelect.css';
 export interface MultiSelectOption {
   value: string;
   label: string;
+  /** 不可选（如与另一选项登记同名、当前无法单独保存）：仍展示并说明原因，不只靠置灰 */
+  disabled?: boolean;
+  /** 选项下方的补充说明（不可选原因 / 已配置去向等） */
+  note?: string;
+  /** 额外搜索关键词（如商品名、批准文号），与 label 一起参与匹配 */
+  keywords?: string[];
 }
 
 interface Props {
@@ -51,7 +57,9 @@ export function MultiSelect({
   );
   const searchable = options.length >= SEARCH_THRESHOLD;
   const keyword = query.trim().toLowerCase();
-  const visible = keyword ? options.filter(o => o.label.toLowerCase().includes(keyword)) : options;
+  const visible = keyword
+    ? options.filter(o => o.label.toLowerCase().includes(keyword) || (o.keywords ?? []).some(k => k.toLowerCase().includes(keyword)))
+    : options;
   const hiddenCount = selected.length - maxChips;
 
   function toggleOpen() {
@@ -72,6 +80,7 @@ export function MultiSelect({
   }
 
   function toggle(optionValue: string) {
+    if (options.find(o => o.value === optionValue)?.disabled) return;
     onChange(value.includes(optionValue) ? value.filter(v => v !== optionValue) : [...value, optionValue]);
   }
 
@@ -88,7 +97,7 @@ export function MultiSelect({
   }, [open]);
 
   function onPanelKeyDown(e: KeyboardEvent<HTMLDivElement>) {
-    const buttons = Array.from(panelRef.current?.querySelectorAll<HTMLButtonElement>('[role="option"]') ?? []);
+    const buttons = Array.from(panelRef.current?.querySelectorAll<HTMLButtonElement>('[role="option"]:not(:disabled)') ?? []);
     if (e.key === 'Tab') {
       // 不阻止默认：焦点先回到触发器，浏览器再沿 Tab 顺序前进
       setOpen(false);
@@ -199,14 +208,19 @@ export function MultiSelect({
                     type="button"
                     role="option"
                     aria-selected={checked}
-                    data-autofocus={!searchable && o.value === autoFocusValue ? '' : undefined}
-                    className={`ms-option${checked ? ' is-selected' : ''}`}
+                    aria-disabled={o.disabled || undefined}
+                    disabled={o.disabled}
+                    data-autofocus={!searchable && !o.disabled && o.value === autoFocusValue ? '' : undefined}
+                    className={`ms-option${checked ? ' is-selected' : ''}${o.disabled ? ' is-disabled' : ''}`}
                     onClick={() => toggle(o.value)}
                   >
                     <span className="ms-check" aria-hidden>
                       {checked && <Check size={12} strokeWidth={3} />}
                     </span>
-                    <span className="ms-option-label">{o.label}</span>
+                    <span className="ms-option-label">
+                      {o.label}
+                      {o.note && <span className="ms-option-note">{o.note}</span>}
+                    </span>
                   </button>
                 );
               })

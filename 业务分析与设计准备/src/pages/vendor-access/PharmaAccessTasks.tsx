@@ -37,11 +37,18 @@ interface Props {
   navigate?: NavigateFn;
 }
 
-/** 列表可见状态（旧版口径；已撤回等历史不展示）与排序 */
+/** 列表可见状态（文档 4.2 口径；已撤回等历史不展示）与排序 */
 const VISIBLE_STATUSES = ['待领取', '待服务商提交', '审核中', '已驳回', '已准入'] as const;
 const ORDER: Record<string, number> = { 待领取: 0, 审核中: 1, 待服务商提交: 2, 已驳回: 3, 已准入: 4 };
-/** 允许撤回的任务状态（store 守卫口径） */
-const WITHDRAWABLE_STATUSES = ['待领取', '待服务商提交', '审核中'];
+/** 允许撤回的任务状态（含已驳回，避免服务商长期不补交导致任务占坑卡死） */
+const WITHDRAWABLE_STATUSES = ['待领取', '待服务商提交', '审核中', '已驳回'];
+
+/** 任务发起时间（《准入管理》4.2：取发起准入任务动作时间，格式 MM-DD HH:mm；缺失显示「—」） */
+function fmtMDHM(t?: string): string {
+  if (!t) return '—';
+  const m = t.match(/^\d{4}-(\d{2}-\d{2}) (\d{2}:\d{2})/);
+  return m ? `${m[1]} ${m[2]}` : t;
+}
 
 function timeOf(t: VendorAccessRecord): string {
   return t.submittedAt ?? t.claimedAt ?? t.createdAt ?? '';
@@ -62,7 +69,7 @@ export function PharmaAccessTasks({ addToast, navigate }: Props) {
   const [applied, setApplied] = useState<Record<string, string>>({ kw: '', status: '' });
 
   const [composeOpen, setComposeOpen] = useState(false);
-  /** 待领取任务行：查看准入码 */
+  /** 待领取任务行：查看准入码（详情：码横幅 + 重新生成码入口） */
   const [codeTaskId, setCodeTaskId] = useState<string | null>(null);
   /** 撤回确认 */
   const [withdrawId, setWithdrawId] = useState<string | null>(null);
@@ -223,9 +230,10 @@ export function PharmaAccessTasks({ addToast, navigate }: Props) {
             <EmptyState title="没有符合筛选条件的任务" description="调整搜索或状态筛选后重试。" />
           ) : (
             <div style={{ overflowX: 'auto' }}>
-              <table style={{ width: '100%', borderCollapse: 'collapse', minWidth: 900 }}>
+              <table style={{ width: '100%', borderCollapse: 'collapse', minWidth: 860 }}>
                 <thead>
-                  <tr>{['服务商', '材料模板', '状态', '任务发起时间', '提交审核时间', '操作'].map((h) => (
+                  {/* 文档 4.2 药厂视角 5 列：服务提供商 / 材料模板 / 状态 / 任务发起时间 / 操作 */}
+                  <tr>{['服务商', '材料模板', '状态', '任务发起时间', '操作'].map((h) => (
                     <th key={h} style={thStyle}>{h}</th>
                   ))}</tr>
                 </thead>
@@ -241,19 +249,13 @@ export function PharmaAccessTasks({ addToast, navigate }: Props) {
                         >
                           {displayName || <span style={{ color: '#98A2B3', fontWeight: 500 }}>— 待领取（未绑定服务商）</span>}
                         </button>
-                        {t.status !== '待领取' && (
-                          <div style={{ fontSize: 'var(--fs-11)', color: 'var(--color-text-3)', marginTop: 2, fontFamily: mono }}>
-                            {`${t.id}${t.creditCode ? ` · ${t.creditCode}` : ''}`}
-                          </div>
-                        )}
                       </td>
                       <td style={tdStyle}>
                         <div style={{ fontSize: 'var(--fs-13)' }}>{t.requirementSnapshot.templateName}</div>
                         <div style={{ fontSize: 'var(--fs-11)', color: 'var(--color-text-3)' }}>{t.templateVersion}</div>
                       </td>
                       <td style={tdStyle}><StatusTag status={t.status} size="sm" /></td>
-                      <td style={{ ...tdStyle, fontFamily: mono, whiteSpace: 'nowrap' }}>{t.createdAt || '—'}</td>
-                      <td style={{ ...tdStyle, fontFamily: mono, whiteSpace: 'nowrap' }}>{t.submittedAt || '—'}</td>
+                      <td style={{ ...tdStyle, fontFamily: mono, whiteSpace: 'nowrap' }}>{fmtMDHM(t.createdAt)}</td>
                       <td style={{ ...tdStyle, whiteSpace: 'nowrap' }}>
                         <div style={{ display: 'flex', gap: 4, alignItems: 'center' }}>{rowOps(t)}</div>
                       </td>
@@ -289,14 +291,33 @@ export function PharmaAccessTasks({ addToast, navigate }: Props) {
         />
       )}
 
-      {/* 待领取任务行 · 查看准入码 */}
+      {/* 待领取任务行 · 查看准入码（文档 4.9：详情提供「重新生成准入码」，旧码作废） */}
       {codeTask && (
         <Modal
           open
           title={`准入任务 · ${codeTask.id}`}
           onClose={() => setCodeTaskId(null)}
           width={480}
-          footer={<Button variant="primary" onClick={() => setCodeTaskId(null)}>关闭</Button>}
+          footer={
+            <>
+              {canIssue && (
+                <Button
+                  variant="outline"
+                  onClick={() => {
+                    const res = regenerateCode(codeTask.id);
+                    if (res.ok) {
+                      addToast({ type: 'success', title: '已重新生成准入码', description: `新准入码 ${res.admissionCode ?? ''}，旧码已作废。` });
+                    } else {
+                      addToast({ type: 'error', title: res.error ?? '操作失败' });
+                    }
+                  }}
+                >
+                  重新生成准入码
+                </Button>
+              )}
+              <Button variant="primary" onClick={() => setCodeTaskId(null)}>关闭</Button>
+            </>
+          }
         >
           <div style={{ textAlign: 'center', padding: '6px 0 2px' }}>
             <div style={{ fontSize: 'var(--fs-13)', color: 'var(--color-text-2)' }}>一次性准入码（待领取）</div>

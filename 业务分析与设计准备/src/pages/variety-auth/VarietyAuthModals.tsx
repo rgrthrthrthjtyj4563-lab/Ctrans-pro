@@ -17,6 +17,7 @@ import {
   normalizeRegionName,
   type BusinessAuthorization as BusinessAuthRecord,
 } from '../../data/cooperationModel';
+import { useProductNames } from '../../hooks/useProductNames';
 import { inputStyle } from '../permUi';
 
 export interface VarietyAuthDetail {
@@ -74,6 +75,7 @@ export function VarietyAuthFormModal({
   providerName,
   pharmaName,
   varietyOptions,
+  extraVarietyOptions,
   initial,
   extraRegionOptions,
   onClose,
@@ -82,7 +84,10 @@ export function VarietyAuthFormModal({
   mode: 'create' | 'edit';
   providerName: string;
   pharmaName: string;
+  /** 品种候选：显示名走统一口径，value 为既有名称登记键；不可单独登记的品种带 disabled + note */
   varietyOptions: MultiSelectOption[];
+  /** 编辑对象里已登记、但候选未覆盖的历史名称（补进候选，保证已选项可见、可移除） */
+  extraVarietyOptions?: MultiSelectOption[];
   /** edit 模式的初始值（区域已对齐标准选项，见 alignRegionValues） */
   initial?: VarietyAuthFormValue;
   /** 标准区域选项之外、该记录已选的区域（如历史数据里的「山东省」），仅 edit 时追加进候选 */
@@ -96,6 +101,7 @@ export function VarietyAuthFormModal({
   const [error, setError] = useState('');
   const isEdit = mode === 'edit';
   const regionOptions = [...STANDARD_REGION_OPTIONS, ...(extraRegionOptions ?? [])];
+  const allVarietyOptions = [...varietyOptions, ...(extraVarietyOptions ?? [])];
 
   function submit() {
     if (items.length === 0) return setError('请至少选择一个授权品种');
@@ -132,7 +138,7 @@ export function VarietyAuthFormModal({
         <SelectField label="授权品种" required hint={items.length > 0 ? `已选 ${items.length} 个` : '可多选'}>
           <MultiSelect
             label="授权品种"
-            options={varietyOptions}
+            options={allVarietyOptions}
             value={items}
             onChange={(next) => { setItems(next); setError(''); }}
             placeholder="请选择品种"
@@ -155,15 +161,26 @@ export function VarietyAuthFormModal({
 }
 
 export function VarietyAuthDetailModal({ detail, onClose }: { detail: VarietyAuthDetail; onClose: () => void }) {
+  const names = useProductNames();
   const runtime = businessAuthRuntimeStatus(detail.auth);
   const revokedAt = runtime === 'revoked' ? detail.auth.revokedAt : undefined;
+  /** 授权品种：统一显示名；档案里有对应品种时附上可核对的规格与批准文号 */
+  const varietyText = detail.auth.items
+    .map((item) => {
+      const hit = names.resolve(item);
+      const proof = hit.status === 'unique'
+        ? hit.product.specs.map((s) => [(s.spec ?? '').trim(), s.approvalNo ? `（${s.approvalNo}）` : ''].join('')).filter(Boolean).join('、')
+        : '';
+      return proof ? `${names.of(item)}　规格：${proof}` : names.of(item);
+    })
+    .join('；');
   const rows: Array<{ label: string; value: ReactNode; full?: boolean }> = [
     { label: '授权服务商', value: detail.providerName },
     { label: '药品上市许可持有人', value: detail.pharmaName },
     { label: '授权状态', value: <StatusTag status={businessAuthStatusLabel(runtime)} size="sm" /> },
     { label: '授权时间', value: <span className="font-mono-nums">{detail.auth.grantedAt}</span> },
     ...(revokedAt ? [{ label: '撤销时间', value: <span className="font-mono-nums">{revokedAt}</span> }] : []),
-    { label: '授权品种', value: detail.auth.items.join('、'), full: true },
+    { label: '授权品种', value: varietyText, full: true },
     { label: '授权区域', value: detail.regions.length > 0 ? detail.regions.join('、') : '不限', full: true },
   ];
 
