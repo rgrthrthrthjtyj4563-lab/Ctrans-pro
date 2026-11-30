@@ -677,7 +677,7 @@ function buildSeedState(): CooperationState {
       { id: "ba-01b", relationshipId: "rel-baiyi-east", kind: "variety", items: ["氨氯地平片"], lineRegions: ["广东省"], status: "active", grantedBy: "李航", grantedAt: "2026-05-06 10:01" },
       { id: "ba-01c", relationshipId: "rel-baiyi-east", kind: "variety", items: ["奥美拉唑肠溶胶囊"], lineRegions: ["广东省"], status: "active", grantedBy: "李航", grantedAt: "2026-05-06 10:01" },
       // 2026-10-16 扩容：东方恒业品种授权到 20 个，演示任务创建「多品种可搜索多选」规模
-      // （品种见 mockData V-007~V-020；雷贝拉唑挂专科价目表=跨表演示，氟伐他汀/瑞舒伐他汀/辛伐他汀无有效价目表=禁选演示）。
+      // （品种见 mockData V-007~V-020；雷贝拉唑挂专科价目表=跨表演示。2026-11-30 起氟伐他汀/瑞舒伐他汀/辛伐他汀已挂标准价目表，不再作禁选演示）。
       // demoBizPairs（拜访/绩效演示矩阵）未跟扩：新品种无历史拜访/绩效数据属预期。
       { id: "ba-01d", relationshipId: "rel-baiyi-east", kind: "variety", items: ["二甲双胍缓释片", "缬沙坦胶囊", "硝苯地平控释片", "美托洛尔缓释片", "氯沙坦钾片", "非洛地平缓释片", "格列美脲片", "瑞格列奈片", "西格列汀片", "达格列净片", "铝碳酸镁咀嚼片", "莫沙必利片", "恩替卡韦分散片"], lineRegions: ["陕西省"], status: "active", grantedBy: "李航", grantedAt: "2026-05-06 10:05" },
       { id: "ba-01e", relationshipId: "rel-baiyi-east", kind: "variety", items: ["雷贝拉唑钠肠溶片"], lineRegions: ["陕西省"], status: "active", grantedBy: "李航", grantedAt: "2026-05-06 10:06" },

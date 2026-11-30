@@ -82,8 +82,8 @@
 .vm-table-wrap:focus-visible { outline: 2px solid var(--color-brand); outline-offset: -2px; }
 .vm-table {
   width: 100%; border-collapse: separate; border-spacing: 0; min-width: 900px;
-  --vm-label-2: "规格"; --vm-label-3: "包装"; --vm-label-4: "批准文号";
-  --vm-label-5: "剂型"; --vm-label-6: "价目配置"; --vm-label-7: "操作";
+  --vm-label-2: "商品名"; --vm-label-3: "规格"; --vm-label-4: "包装";
+  --vm-label-5: "批准文号"; --vm-label-6: "剂型"; --vm-label-7: "操作";
 }
 .vm-table thead { position: sticky; inset-block-start: 0; z-index: 2; }
 .vm-table thead th {
@@ -304,53 +304,17 @@
 .vm-modal-footer { display: flex; justify-content: flex-end; align-items: center; gap: 8px; padding: 12px 20px; border-top: 1px solid var(--color-border); flex: 0 0 auto; background: var(--color-surface); }
 
 /* ── 品种详情弹窗 ─────────────────────────────────────────── */
-.vm-tabs { display: flex; gap: 0; margin: -6px 0 16px; border-bottom: 1px solid #F1F3F5; }
-.vm-tab {
-  padding: 10px 16px; margin-bottom: -1px; border: none; border-bottom: 2px solid transparent; background: transparent;
-  color: var(--color-text-2); font-family: inherit; font-size: var(--fs-13); font-weight: 450; cursor: pointer;
-  transition: color 150ms ease, border-color 150ms ease;
-}
-.vm-tab:hover { color: var(--color-text-1); }
-.vm-tab.vm-tab-active { color: var(--color-brand); border-bottom-color: var(--color-brand); font-weight: 650; }
-
-.vm-guide { display: flex; gap: 12px; margin-bottom: 20px; padding: 16px; border: 1px solid #B9E4C9; border-radius: var(--radius-lg); background: #F0FAF3; }
-.vm-guide-icon { width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center; color: var(--color-success-fg); background: #DDF3E5; flex: 0 0 auto; }
-.vm-guide-title { color: #176B46; font-size: var(--fs-14); font-weight: 650; }
-.vm-guide-desc { margin: 4px 0 10px; color: #277351; font-size: var(--fs-12); line-height: 1.65; }
-.vm-guide-actions { display: flex; gap: 8px; }
 
 .vm-detail-title { margin: 0 0 14px; color: var(--color-text-1); font-size: var(--fs-14); font-weight: 650; }
 .vm-detail-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 20px 32px; }
 .vm-detail-label { color: var(--color-text-3); font-size: var(--fs-12); }
 .vm-detail-value { margin-top: 3px; color: var(--color-text-1); font-size: var(--fs-13); font-weight: 550; overflow-wrap: anywhere; }
-.vm-detail-divider { height: 1px; margin: 22px 0; background: #F1F3F5; }
-
-.vm-attach-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; padding-bottom: 16px; border-bottom: 1px solid #F1F3F5; }
-.vm-attach-head p { margin: 4px 0 0; color: var(--color-text-2); font-size: var(--fs-12); line-height: 1.6; }
-.vm-attach-scroll { overflow-x: auto; }
-.vm-attach-table { width: 100%; min-width: 620px; border-collapse: collapse; margin-top: 4px; }
-.vm-attach-table th { padding: 10px 12px; background: var(--color-table-stripe); border-bottom: 1px solid var(--color-border); text-align: left; color: var(--color-text-2); font-size: var(--fs-12); font-weight: 600; white-space: nowrap; }
-.vm-attach-table td { padding: 12px; color: var(--color-text-1); font-size: var(--fs-13); vertical-align: middle; white-space: nowrap; }
-.vm-attach-table tbody tr { border-top: 1px solid #F1F3F5; }
-.vm-attach-table tbody tr:first-child { border-top: none; }
-.vm-attach-name { display: inline-flex; align-items: center; gap: 7px; font-weight: 550; white-space: normal; overflow-wrap: anywhere; }
-.vm-attach-name svg { color: var(--color-brand); flex: 0 0 auto; }
-.vm-attach-actions { display: flex; gap: 6px; }
-.vm-attach-btn {
-  display: inline-flex; align-items: center; justify-content: center; width: 27px; height: 27px; padding: 0;
-  border: 1px solid var(--color-border); border-radius: 5px; color: var(--color-text-2); background: var(--color-surface); cursor: pointer;
-}
-.vm-attach-btn:hover { color: var(--color-text-1); background: var(--color-button-ghost-hover); }
-.vm-attach-btn.vm-attach-btn-danger { color: var(--color-danger-fg); }
 
 /* ── 编辑弹窗：药监局核对区 ───────────────────────────────── */
 .vm-section-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 14px; }
 .vm-section-title { margin: 0; color: var(--color-text-3); font-size: var(--fs-12); letter-spacing: 0.08em; text-transform: uppercase; font-weight: 400; }
 .vm-holder-note { margin: 10px 0 0; color: var(--color-text-3); font-size: var(--fs-12); }
 .vm-notice-dismiss { padding: 0; border: none; background: transparent; color: #A36300; font-family: inherit; font-size: var(--fs-12); cursor: pointer; }
-.vm-fold-trigger { display: inline-flex; align-items: center; gap: 5px; color: var(--color-text-2); font-size: var(--fs-12); font-weight: 600; }
-.vm-fold-icon { transition: transform 150ms ease; }
-.vm-fold-icon.vm-is-open { transform: rotate(90deg); }
 
 .vm-nmpa { margin-bottom: 20px; padding: 14px; border: 1px solid #E4E7EC; border-radius: var(--radius-lg); background: #F8FAFC; }
 .vm-nmpa-bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; }

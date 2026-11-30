@@ -9,8 +9,6 @@ const modalStack: symbol[] = [];
 
 interface VmModalProps {
   title: ReactNode;
-  /** 标题右侧徽标（如价目配置状态），与标题同一行 */
-  badges?: ReactNode;
   /** 弹窗最大宽度（px）：详情 / 编辑 720，表格导入 860 */
   width?: number;
   onClose: () => void;
@@ -20,8 +18,8 @@ interface VmModalProps {
   children: ReactNode;
 }
 
-/** 品种管理内的居中弹窗壳：标题行支持徽标，遮罩点击与 Esc 关闭 */
-export function VmModal({ title, badges, width = 720, onClose, escDisabled = false, footer, children }: VmModalProps) {
+/** 品种管理内的居中弹窗壳：遮罩点击与 Esc 关闭 */
+export function VmModal({ title, width = 720, onClose, escDisabled = false, footer, children }: VmModalProps) {
   const panelRef = useRef<HTMLDivElement>(null);
   const titleId = useId();
   const stackKeyRef = useRef<symbol | null>(null);
@@ -54,7 +52,6 @@ export function VmModal({ title, badges, width = 720, onClose, escDisabled = fal
       <div className="vm-modal-header">
         <div className="vm-modal-title-wrap">
           <h2 className="vm-modal-title" id={titleId}>{title}</h2>
-          {badges}
         </div>
         <button type="button" className="vm-icon-btn" aria-label="关闭弹窗" onClick={onClose}><X size={18} aria-hidden /></button>
       </div>

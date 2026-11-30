@@ -51,6 +51,7 @@ import { TenantPackageManagement } from "./pages/TenantPackageManagement"
 import { OrgStructure } from "./pages/OrgStructure"
 import { UserManage } from "./pages/UserManage"
 import { ProviderPartners } from "./pages/ProviderPartners"
+import { RepMaintenanceManage } from "./pages/RepMaintenanceManage"
 import { ContractManagement } from "./pages/ContractManagement"
 import { TalkScriptProvider } from "./context/TalkScriptContext"
 import { AICreditProvider } from "./context/AICreditContext"
@@ -103,6 +104,7 @@ const pageLabels: Record<string, string> = {
   "pharma-cooperation": "合作关系",
   "contract-management": "合同管理",
   "provider-partners": "合作药厂与业务授权",
+  "rep-maintenance": "代表维护管理",
   "rep-filing": "服务人员备案",
   "vendor-access": "服务商准入",
   "vendor-access-records": "提交记录",
@@ -149,6 +151,7 @@ const pageSections: Record<string, string> = {
   "pharma-cooperation": "合作与授权",
   "contract-management": "合作与授权",
   "provider-partners": "合作管理",
+  "rep-maintenance": "合作管理",
   "rep-filing": "合作与授权",
   "vendor-access": "合作与授权",
   "vendor-access-records": "合作管理",
@@ -1054,6 +1057,8 @@ function AppShell() {
         )
       case "provider-partners":
         return <ProviderPartners addToast={addToast} />
+      case "rep-maintenance":
+        return <RepMaintenanceManage addToast={addToast} />
       case "price-config":
         return <PriceTableConfig addToast={addToast} currentRole={currentRole ?? undefined} />
       case "questionnaire-config":
@@ -1179,6 +1184,12 @@ function AppShell() {
     ].filter(Boolean)
   })()
 
+  // 代表维护管理复用服务商「合作管理」的角色可见性（不修改冻结区 permissions.ts）
+  const canSeeNavPage = (id: string) =>
+    id === "rep-maintenance"
+      ? visiblePages.has("vendor-access") || visiblePages.has("provider-partners")
+      : visiblePages.has(id)
+
   const visibleNavGroups = navGroups
     .map((group) => ({
       ...group,
@@ -1186,14 +1197,14 @@ function AppShell() {
         .map((item) => {
           if (!item.children) {
             if (item.disabled) return item
-            return visiblePages.has(item.id) ? item : null
+            return canSeeNavPage(item.id) ? item : null
           }
           const children = item.children.filter(
-            (c) => c.disabled || visiblePages.has(c.id),
+            (c) => c.disabled || canSeeNavPage(c.id),
           )
           // 改造前行为：目录至少要有一个「非置灰且有查看权限」的子项才显示，
           // 仅剩置灰项的目录整组隐藏
-          if (!children.some((c) => !c.disabled && visiblePages.has(c.id)))
+          if (!children.some((c) => !c.disabled && canSeeNavPage(c.id)))
             return null
           return { ...item, children }
         })

@@ -132,6 +132,7 @@ const SEED_MENU_ITEMS: MenuSeedItem[] = [
   item({ id: 'menu-p-vendor-access', name: '准入任务', type: 'page', parentId: 'group-provider-coop', pageId: 'vendor-access', sort: 1, workspace: 'provider' }),
   item({ id: 'menu-p-vendor-records', name: '提交记录', type: 'page', parentId: 'group-provider-coop', pageId: 'vendor-access-records', sort: 2, workspace: 'provider' }),
   item({ id: 'menu-provider-partners', name: '合作药厂与业务授权', type: 'page', parentId: 'group-provider-coop', pageId: 'provider-partners', sort: 3, workspace: 'provider' }),
+  item({ id: 'menu-rep-maintenance', name: '代表维护管理', type: 'page', parentId: 'group-provider-coop', pageId: 'rep-maintenance', sort: 4, workspace: 'provider' }),
 
   // ── 企业管理（药厂 + 服务商共有；2026-11 起工作组管理菜单彻底下线，
   //    服务商组织统一走「组织架构」多级部门树） ─────────────────────────────

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { AlertTriangle, CheckCircle2, ChevronRight, Loader2, RefreshCw, Search } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, Loader2, RefreshCw, Search } from 'lucide-react';
 import { Button } from '../../components/Button';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { queryNmpaDrugs, type NmpaDrugRecord } from '../../data/nmpaDrugRegistry';
@@ -29,7 +29,6 @@ interface Props {
  */
 export function VarietyEditModal({ editing, varieties, pharmaName, onClose, onSubmit, onCreateFromRecord }: Props) {
   const [form, setForm] = useState<VarietyForm>(() => ({ ...editing }));
-  const [expanded, setExpanded] = useState(false);
   const [error, setError] = useState('');
   const [queryStatus, setQueryStatus] = useState<NmpaQueryStatus>('idle');
   const [queryResults, setQueryResults] = useState<NmpaDrugRecord[]>([]);
@@ -202,7 +201,7 @@ export function VarietyEditModal({ editing, varieties, pharmaName, onClose, onSu
 
       <section>
         <div className="vm-section-head">
-          <h3 className="vm-section-title">基础识别信息</h3>
+          <h3 className="vm-section-title">基础信息</h3>
           <Button size="sm" variant="outline" icon={<Search size={13} />} onClick={startEditQuery}>联查药监局信息</Button>
         </div>
         {missingNotice && <div role="alert" className="vm-notice vm-notice-missing">
@@ -215,16 +214,6 @@ export function VarietyEditModal({ editing, varieties, pharmaName, onClose, onSu
           </FormField>)}
         </div>
         <p className="vm-holder-note">药品上市许可持有人默认为当前登录药厂（{pharmaName}），保存时自动写入，无需填写。</p>
-      </section>
-
-      <section style={{ marginTop: 22 }}>
-        <button type="button" className="vm-icon-btn vm-fold-trigger" aria-expanded={expanded} onClick={() => setExpanded((value) => !value)}>
-          <ChevronRight size={15} className={`vm-fold-icon${expanded ? ' vm-is-open' : ''}`} aria-hidden="true" />补充信息（可折叠）
-        </button>
-        {expanded && <div className="vm-form-grid vm-cols-2" style={{ marginTop: 14 }}>
-          <FormField label="适用科室"><input className="vm-input" value={form.applicableDept} placeholder="如：心内科" onChange={(event) => set('applicableDept', event.target.value)} /></FormField>
-          <FormField label="有效期 / 停用说明"><input type="date" className="vm-input" value={form.validUntil} onChange={(event) => set('validUntil', event.target.value)} /></FormField>
-        </div>}
       </section>
     </VmModal>
     <ConfirmDialog open={confirmAllOpen} variant="warning" title="全部采用查询值" description={`确认后将把 ${reviewRows.length} 个差异字段（${reviewRows.map((row) => row.label).join('、')}）全部更新为药监局查询值。`} confirmLabel="确认采用" onConfirm={adoptAllRows} onCancel={() => setConfirmAllOpen(false)} />

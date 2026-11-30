@@ -1015,7 +1015,7 @@ export const seedVarieties: Variety[] = [
     holder: DEMO_HOLDER,
     manufacturer: "百益制药",
     validUntil: "2028-09-30",
-    activePriceBookId: "",
+    activePriceBookId: "PB-STD-2026",
   },
   {
     id: "V-006",
@@ -1030,10 +1030,10 @@ export const seedVarieties: Variety[] = [
     holder: DEMO_HOLDER,
     manufacturer: "百益制药",
     validUntil: "2028-12-31",
-    activePriceBookId: "",
+    activePriceBookId: "PB-STD-2026",
   },
   // ── 2026-10-16 扩容：V-007~V-020 供「东方恒业 20 个授权品种」演示任务创建多选规模 ──
-  // 价目表归属：12 个挂标准表、雷贝拉唑挂专科表（跨表演示）、氟伐他汀无价目表（禁选演示）
+  // 价目表归属：13 个挂标准表、雷贝拉唑挂专科表（跨表演示）；V-005/V-006 同挂标准表
   {
     id: "V-007",
     genericName: "缬沙坦胶囊",
@@ -1242,7 +1242,7 @@ export const seedVarieties: Variety[] = [
     holder: DEMO_HOLDER,
     manufacturer: "百益制药",
     validUntil: "2028-07-31",
-    activePriceBookId: "",
+    activePriceBookId: "PB-STD-2026",
   },
   // ── 2026-11-10 问卷计价桥接：希刻劳/泰诺林 = 价目 store 百益品种的 任务侧映像 ──
   // 问卷×品种计价（价目表问卷方案）经这两个品种进入发包；双黄连/格华止属东方恒业，不进百益发包

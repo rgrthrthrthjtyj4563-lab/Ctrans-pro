@@ -129,7 +129,7 @@ export function VarietyCreatePage({ pharmaName, varieties, prefillRecord = null,
     if (records.length === 0) return;
     const [first] = appendDrafts(records.map((record) => nmpaDraftSeed(record)));
     setPickedIds(new Set());
-    addToast({ type: 'success', title: `已将 ${records.length} 条药品加入待建档清单`, description: '基础识别信息已自动带入，核对无误后即可提交建档。' });
+    addToast({ type: 'success', title: `已将 ${records.length} 条药品加入待建档清单`, description: '基础信息已自动带入，核对无误后即可提交建档。' });
     focusDraft(first.id, 'approvalNo');
   }
 
@@ -392,7 +392,7 @@ export function VarietyCreatePage({ pharmaName, varieties, prefillRecord = null,
               </div>
               <div className="vm-draft-footer-note">
                 <Info size={14} style={{ flex: '0 0 auto', color: 'var(--color-brand)' }} aria-hidden="true" />
-                <span>按「批准文号 + 规格 + 包装」区分独立经营品规（同批准文号下不同规格或包装可分别建档并独立配置价目）；「药品上市许可持有人」均自动写入当前药厂（<strong>{pharmaName}</strong>）。</span>
+                <span>按「批准文号 + 规格 + 包装」区分独立经营品规（同批准文号下不同规格或包装可分别建档）；「药品上市许可持有人」均自动写入当前药厂（<strong>{pharmaName}</strong>）。</span>
               </div>
             </>}
           </div>
@@ -452,7 +452,7 @@ function DraftCard({ draft, index, analysis, submittedOnce, onToggle, onRemove, 
             <span className="vm-draft-title-line">
               <span className={`vm-draft-name${form.genericName.trim() ? '' : ' vm-is-placeholder'}`}>{titleText}</span>
               <span className={`vm-src-tag vm-src-${draft.source}`}>{DRAFT_SOURCE_LABEL[draft.source]}</span>
-              {analysis.sameApprovalVariant && <span className="vm-src-tag vm-src-import" title="同批准文号下不同规格或包装将作为独立经营品规建档，便于分别配置价目">同文号不同品规</span>}
+              {analysis.sameApprovalVariant && <span className="vm-src-tag vm-src-import" title="同批准文号下不同规格或包装将作为独立经营品规建档">同文号不同品规</span>}
             </span>
             <span className="vm-draft-meta">
               {approvalText ? <span className="vm-mono">{approvalText}</span> : <span>未填写批准文号</span>}
