@@ -1,264 +1,464 @@
 /**
- * 业务授权（药厂侧，原「品种授权」归位扩展）：药厂向服务商授予
- * 品种 / 项目 / 区域等业务服务资格（企业间授权）。
- * 列表按独立字段呈现：授权内容（资格类型）/ 品种名称 / 授权区域 / 授权状态 / 生效期；
- * 服务提供方（左栏已选）与药品上市许可持有人（本厂）为常量，仅在新建授权表单内只读展示。
- * 只有合作关系生效时可新增或撤销授权（模型层兜底 + 按钮禁用双保险）；
- * 撤销与生效期到期即时影响服务商全员（员工授权无法绕过）。
- * 服务商员工的实际处理范围由服务商在「角色与数据范围 · 已授权成员」授予（只收窄）。
+ * 品种授权（药厂侧）：药厂向服务商授予品种推广资格（品种 + 区域）。
+ * - 左栏「授权服务商」：有合作关系的服务商一家一行（含尚未授权的），支持名称搜索；
+ * - 右侧：授权概况 + 筛选 + 授权清单（授权品种 / 授权区域 / 授权状态 / 授权时间 / 操作：详情 / 编辑 / 撤销）；
+ * - 品种、区域默认只显示前 4 个，鼠标移入看全部；
+ * - 合作中可新增、编辑与撤销授权；合作暂停时禁止新增（编辑只能缩减）、允许撤销；合作终止时仅可查阅历史
+ *   （规则在 cooperationModel，本页不展示合作状态，仅在操作被拦截时给出提示）。
  */
-import { useEffect, useMemo, useState } from 'react';
-import { Plus, Search, Trash2 } from 'lucide-react';
+import { useEffect, useMemo, useState, type CSSProperties } from 'react';
+import { Eye, Pencil, Plus, Search, Trash2 } from 'lucide-react';
 import { PageHeader } from '../components/PageHeader';
+import { FilterBar } from '../components/FilterBar';
 import { EmptyState } from '../components/EmptyState';
 import { Button } from '../components/Button';
-import { Modal } from '../components/Modal';
+import { ConfirmDialog } from '../components/ConfirmDialog';
 import { StatusTag } from '../components/StatusTag';
+import type { MultiSelectOption } from '../components/MultiSelect';
 import { usePermission } from '../context/PermissionContext';
+import { useTaskData } from '../context/TaskDataContext';
 import {
   authorizationsOfRelationship,
-  businessAuthKindLabel,
   businessAuthRuntimeStatus,
   businessAuthStatusLabel,
-  relationshipsOfPharma,
+  grantBusinessAuth,
+  latestRelationshipsOfPharma,
+  revokeBusinessAuth,
   subscribeCooperation,
   tenantNameOf,
-  grantBusinessAuth,
-  revokeBusinessAuth,
-  type BusinessAuthKind,
-  type BusinessAuthorization,
+  updateBusinessAuth,
+  type BusinessAuthorization as BusinessAuthRecord,
 } from '../data/cooperationModel';
-import { REGION_SCOPE_OPTIONS, VARIETY_OPTIONS } from '../data/permissions';
+import type { Variety } from '../types';
 import type { ToastMessage } from '../components/Toast';
-import { Field, InfoBanner, inputStyle, tdStyle, thStyle } from './permUi';
+import { inputStyle, tdStyle, thStyle } from './permUi';
+import {
+  VarietyAuthDetailModal,
+  VarietyAuthFormModal,
+  alignRegionValues,
+  type VarietyAuthFormValue,
+} from './variety-auth/VarietyAuthModals';
+import { HoverNames } from './variety-auth/HoverNames';
 
 interface Props {
   addToast: (msg: Omit<ToastMessage, 'id'>) => void;
-  /** 从合作关系页「查看授权」跳转时预选的服务商租户 id */
+  /** 从合作关系 / 准入详情跳转过来时预选的服务商租户 id */
   focusProviderTenantId?: string;
 }
 
-const todayIso = () => new Date().toISOString().slice(0, 10);
+/** 授予 / 撤销原因不在此页录入；服务商端详情与门页提示会展示该文案 */
+const GRANT_REASON = '药厂授予品种授权';
+const REVOKE_REASON = '药厂撤销品种授权';
+const EMPTY_FILTERS = { kw: '', status: '' };
+
+/** 单行省略：品种 / 区域过多时不换行，完整内容见悬停提示与「详情」 */
+const ellipsis: CSSProperties = { overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' };
+const labelStyle: CSSProperties = { fontSize: 'var(--fs-11)', color: 'var(--color-text-3)', marginBottom: 3 };
+
+/** 授权清单列：授权品种列吃剩余宽度，其余列固定宽，保证「操作」列在 1280 宽下无需横向滚动 */
+const COLUMNS: Array<{ title: string; width?: CSSProperties['width'] }> = [
+  { title: '授权品种' },
+  { title: '授权区域', width: '18%' },
+  { title: '授权状态', width: 84 },
+  { title: '授权时间', width: 136 },
+  { title: '操作', width: 236 },
+];
+
+/** 本页只管品种授权：关系下的项目 / 区域类记录不在页面展示（区域类仅作未指定区域时的回退来源） */
+function varietyAuthsOf(relationshipId: string): BusinessAuthRecord[] {
+  return authorizationsOfRelationship(relationshipId).filter((a) => a.kind === 'variety');
+}
+
+/** 授权记录按通用名存品种（任务链以 tradeName 前缀匹配）；商品名与通用名不同时用商品名 */
+function authNameOf(variety: Variety): string {
+  return variety.tradeName.startsWith(variety.genericName) ? variety.genericName : variety.tradeName;
+}
 
 export function BusinessAuthorization({ addToast, focusProviderTenantId }: Props) {
-  const store = usePermission();
-  const { principal, can, previewReadOnly, logAudit } = store;
+  const { principal, can, previewReadOnly, logAudit } = usePermission();
+  const { varieties } = useTaskData();
   const pharmaTenantId = principal.realm === 'TENANT' ? principal.tenantId : '';
   const pharmaName = principal.realm === 'TENANT' ? principal.tenantName : '';
 
-  // 合作数据修订号进 memo 依赖：合作状态变化后左栏徽标实时刷新
   const [coopRev, bump] = useState(0);
-  useEffect(() => subscribeCooperation(() => bump(x => x + 1)), []);
+  useEffect(() => subscribeCooperation(() => bump((x) => x + 1)), []);
 
+  // 按服务商聚合：一家服务商一行，取当前最新合作周期
   const rels = useMemo(() => {
     void coopRev;
-    return relationshipsOfPharma(pharmaTenantId);
+    return latestRelationshipsOfPharma(pharmaTenantId);
   }, [pharmaTenantId, coopRev]);
-  const canEdit = can('variety-auth', 'create') && !previewReadOnly;
 
-  const [grant, setGrant] = useState<{ relationshipId: string; providerName: string; kind: BusinessAuthKind; items: string[]; lineRegions: string[]; effectiveFrom: string; effectiveTo: string; reason: string; error: string } | null>(null);
-  const [revoke, setRevoke] = useState<{ authId: string; label: string; reason: string; error: string } | null>(null);
-  const [selectedRel, setSelectedRel] = useState<string>(() => {
-    // 定位预选：优先生效周期，其次最新周期（终止后重建会产生同服务商多条关系，不能选中旧终止周期）
-    if (!focusProviderTenantId) return '';
-    const of = rels.filter(r => r.providerTenantId === focusProviderTenantId);
-    return of.find(r => r.status === 'active')?.id ?? of[of.length - 1]?.id ?? '';
-  });
-  const [expanded] = useState<Set<string>>(() => new Set());
-  const [query, setQuery] = useState('');
+  const canCreate = can('variety-auth', 'create') && !previewReadOnly;
+  const canDelete = can('variety-auth', 'delete') && !previewReadOnly;
+  const canEdit = can('variety-auth', 'edit') && !previewReadOnly;
 
-  function itemOptions(kind: BusinessAuthKind) {
-    if (kind === 'variety') return VARIETY_OPTIONS;
-    if (kind === 'region') return REGION_SCOPE_OPTIONS;
-    return ["百益陕西推广项目", "华康甘肃试点项目", "Q2 科室会", "新增合作试点"];
-  }
+  const [providerSearch, setProviderSearch] = useState('');
+  const [selectedProviderId, setSelectedProviderId] = useState<string>(() => focusProviderTenantId ?? '');
+  const [filters, setFilters] = useState<Record<string, string>>(EMPTY_FILTERS);
+  const [applied, setApplied] = useState<Record<string, string>>(EMPTY_FILTERS);
+  /** 新建 / 编辑弹窗的打开状态：'create' = 新建；记录对象 = 编辑该条 */
+  const [formTarget, setFormTarget] = useState<'create' | BusinessAuthRecord | null>(null);
+  const [revokeTarget, setRevokeTarget] = useState<BusinessAuthRecord | null>(null);
+  const [detailAuth, setDetailAuth] = useState<BusinessAuthRecord | null>(null);
 
-  function toggleItem(id: string, next: boolean) {
-    if (!grant) return;
-    setGrant({ ...grant, items: next ? [...new Set([...grant.items, id])] : grant.items.filter(x => x !== id), error: '' });
-  }
+  useEffect(() => {
+    if (focusProviderTenantId) {
+      setSelectedProviderId(focusProviderTenantId);
+    }
+  }, [focusProviderTenantId]);
 
-  function toggleLineRegion(region: string, next: boolean) {
-    if (!grant) return;
-    setGrant({ ...grant, lineRegions: next ? [...new Set([...grant.lineRegions, region])] : grant.lineRegions.filter(x => x !== region), error: '' });
-  }
+  const visibleRels = useMemo(() => {
+    const q = providerSearch.trim().toLowerCase();
+    if (!q) return rels;
+    return rels.filter((r) => tenantNameOf(r.providerTenantId).toLowerCase().includes(q));
+  }, [rels, providerSearch]);
 
-  function submitGrant() {
-    if (!grant) return;
-    if (grant.items.length === 0) return setGrant({ ...grant, error: '请选择至少一项授权内容' });
-    if (!grant.reason.trim()) return setGrant({ ...grant, error: '请填写授予原因' });
+  const activeRel = rels.find((r) => r.providerTenantId === selectedProviderId) ?? visibleRels[0] ?? rels[0];
+  const providerName = activeRel ? tenantNameOf(activeRel.providerTenantId) : '';
+  const relAuths = useMemo(() => (activeRel ? varietyAuthsOf(activeRel.id) : []), [activeRel, coopRev]);
+
+  // 合作生效可新增；合作生效或已暂停均可撤销既有有效/未开始授权；已终止只读
+  const canGrantNow = activeRel?.status === 'active';
+  const canRevokeNow = activeRel?.status === 'active' || activeRel?.status === 'paused';
+
+  /** 品种行未指定区域时，回退该关系的区域授权（与下游任务 / 范围口径一致） */
+  const relRegions = useMemo(() => {
+    if (!activeRel) return [];
+    return authorizationsOfRelationship(activeRel.id)
+      .filter((x) => x.kind === 'region' && businessAuthRuntimeStatus(x) === 'active')
+      .flatMap((x) => x.items);
+  }, [activeRel, coopRev]);
+
+  const regionsOf = (a: BusinessAuthRecord): string[] =>
+    a.lineRegions && a.lineRegions.length > 0 ? a.lineRegions : relRegions;
+
+  const filteredAuths = useMemo(() => {
+    const kw = (applied.kw ?? '').trim().toLowerCase();
+    return relAuths.filter((a) => {
+      if (applied.status && businessAuthRuntimeStatus(a) !== applied.status) return false;
+      if (!kw) return true;
+      return `${a.items.join(' ')} ${regionsOf(a).join(' ')}`.toLowerCase().includes(kw);
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [relAuths, applied, relRegions]);
+
+  const activeRows = relAuths.filter((a) => businessAuthRuntimeStatus(a) === 'active');
+  const activeVarietyCount = new Set(activeRows.flatMap((a) => a.items)).size;
+  const activeRegionCount = new Set(activeRows.flatMap((a) => regionsOf(a))).size;
+
+  const varietyOptions = useMemo<MultiSelectOption[]>(
+    () =>
+      varieties.map((v) => {
+        // 候选展示：通用名即商品名时只显示一次；商品名带规格时直接显示商品名；品牌名与通用名不同时两者都显示
+        const label =
+          v.tradeName === v.genericName ? v.genericName
+            : v.tradeName.startsWith(v.genericName) ? v.tradeName
+              : `${v.genericName}（${v.tradeName}）`;
+        return { value: authNameOf(v), label };
+      }),
+    [varieties],
+  );
+
+  function submitGrant(input: VarietyAuthFormValue): { ok: boolean; error?: string } {
+    if (!activeRel) return { ok: false };
     const result = grantBusinessAuth({
-      relationshipId: grant.relationshipId,
-      kind: grant.kind,
-      items: grant.items,
-      lineRegions: grant.lineRegions,
-      effectiveFrom: grant.effectiveFrom || undefined,
-      effectiveTo: grant.effectiveTo || undefined,
-      reason: grant.reason.trim(),
+      relationshipId: activeRel.id,
+      kind: 'variety',
+      items: input.items,
+      lineRegions: input.lineRegions,
+      reason: GRANT_REASON,
       actor: principal.name,
     });
-    if (!result.ok) return setGrant({ ...grant, error: result.error || '授权失败' });
+    if (!result.ok) return { ok: false, error: result.error };
     for (const a of result.audits) {
-      logAudit({ module: '业务授权', action: '授予业务资格', target: a.target, resource: 'variety-auth.create', reason: a.detail ?? grant.reason.trim() });
+      logAudit({
+        module: '品种授权',
+        action: '授予品种授权',
+        target: a.target,
+        resource: 'variety-auth.create',
+        reason: a.detail,
+      });
     }
-    addToast({ type: 'success', title: '业务授权已生效', description: `${grant.providerName} · ${businessAuthKindLabel(grant.kind)}：${grant.items.join('、')}` });
-    setGrant(null);
+    addToast({
+      type: 'success',
+      title: '品种授权已保存',
+      description: `${providerName} · ${input.items.length} 个品种 · ${input.lineRegions.join('、')}`,
+    });
+    setFormTarget(null);
+    return { ok: true };
+  }
+
+  /** 编辑：在原记录上改品种与区域（编号、授权时间不变）；暂停期只能缩减等规则由模型校验 */
+  function submitEdit(auth: BusinessAuthRecord, value: VarietyAuthFormValue): { ok: boolean; error?: string } {
+    const result = updateBusinessAuth(auth.id, { items: value.items, lineRegions: value.lineRegions, actor: principal.name });
+    if (!result.ok) return { ok: false, error: result.error };
+    for (const a of result.audits) {
+      logAudit({
+        module: '品种授权',
+        action: '调整品种授权',
+        target: a.target,
+        resource: 'variety-auth.edit',
+        reason: a.detail,
+      });
+    }
+    addToast({
+      type: 'success',
+      title: '品种授权已更新',
+      description: `${providerName} · ${value.items.length} 个品种 · ${value.lineRegions.join('、')}`,
+    });
+    setFormTarget(null);
+    return { ok: true };
   }
 
   function submitRevoke() {
-    if (!revoke) return;
-    if (!revoke.reason.trim()) return setRevoke({ ...revoke, error: '请填写撤销原因' });
-    const result = revokeBusinessAuth(revoke.authId, revoke.reason.trim(), principal.name);
-    if (!result.ok) return setRevoke({ ...revoke, error: result.error || '撤销失败' });
-    for (const a of result.audits) {
-      logAudit({ module: '业务授权', action: '撤销业务资格', target: a.target, resource: 'variety-auth.delete', reason: a.detail ?? revoke.reason.trim() });
+    if (!revokeTarget) return;
+    const target = revokeTarget;
+    const result = revokeBusinessAuth(target.id, REVOKE_REASON, principal.name);
+    setRevokeTarget(null);
+    if (!result.ok) {
+      addToast({ type: 'error', title: '撤销失败', description: result.error });
+      return;
     }
-    addToast({ type: 'success', title: '业务授权已撤销', description: '服务商全员对应业务即时不可操作；历史记录保留。' });
-    setRevoke(null);
+    for (const a of result.audits) {
+      logAudit({
+        module: '品种授权',
+        action: '撤销品种授权',
+        target: a.target,
+        resource: 'variety-auth.delete',
+        reason: a.detail,
+      });
+    }
+    addToast({
+      type: 'success',
+      title: '品种授权已撤销',
+      description: `${providerName} · ${target.items.join('、')} 对应业务即时不可操作；历史记录保留。`,
+    });
   }
 
-  const activeRel = rels.find(r => r.id === selectedRel) ?? rels[0];
-  const relAuths = activeRel ? authorizationsOfRelationship(activeRel.id) : [];
-  // 合作关系生效才允许新增 / 撤销授权（模型层兜底 + UI 禁用）
-  const relActive = activeRel?.status === 'active';
-
-  // 搜索：按品种名称 / 授权区域 / 授权内容 / 状态 / 服务提供方独立字段检索
-  const filteredAuths = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    if (!q) return relAuths;
-    return relAuths.filter((a) => {
-      const varietyText = a.kind === 'variety' ? a.items.join(' ') : '';
-      const regionText = [...(a.lineRegions ?? []), ...(a.kind === 'region' ? a.items : [])].join(' ');
-      const contentText = `${businessAuthKindLabel(a.kind)} ${a.kind === 'project' ? a.items.join(' ') : ''}`;
-      const statusText = businessAuthStatusLabel(businessAuthRuntimeStatus(a));
-      const providerText = activeRel ? tenantNameOf(activeRel.providerTenantId) : '';
-      return [varietyText, regionText, contentText, statusText, providerText].some((t) => t.toLowerCase().includes(q));
-    });
-  }, [relAuths, query, activeRel]);
-
-  /** 授权行的派生区域展示：品种行级区域，缺省回退关系级区域授权 */
-  const authRegionsOf = (a: BusinessAuthorization, relRegions: string[]): string[] => {
-    if (a.kind === 'region') return a.items;
-    if (a.kind === 'variety') return a.lineRegions && a.lineRegions.length > 0 ? a.lineRegions : relRegions;
-    return [];
-  };
-
-  const relRegions = activeRel ? authorizationsOfRelationship(activeRel.id).filter(x => x.kind === 'region' && businessAuthRuntimeStatus(x) === 'active').flatMap(x => x.items) : [];
+  /** 编辑弹窗的初始值：区域名先对齐标准选项（如「陕西省」→「陕西」），对不上的补进候选 */
+  const editingAuth = formTarget && formTarget !== 'create' ? formTarget : null;
+  const editRegions = editingAuth ? alignRegionValues(regionsOf(editingAuth)) : null;
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', height: '100%' }}>
       <PageHeader
-        title="业务授权"
-        description={`向与本药厂（${pharmaName}）合作的服务商授予品种 / 项目 / 区域等业务服务资格。`}
-        actions={activeRel && canEdit ? (
-          <Button
-            variant="primary"
-            size="md"
-            icon={<Plus size={14} />}
-            disabled={!relActive}
-            title={relActive ? undefined : '合作关系未生效，仅有效合作关系可授予业务授权'}
-            onClick={() => setGrant({ relationshipId: activeRel.id, providerName: tenantNameOf(activeRel.providerTenantId), kind: 'variety', items: [], lineRegions: [], effectiveFrom: todayIso(), effectiveTo: '', reason: '', error: '' })}
-          >
-            新建授权
-          </Button>
-        ) : undefined}
+        title="品种授权"
+        description={`向「${pharmaName}」的服务商授予品种推广资格，授权后服务商可在指定区域内开展对应品种业务。`}
+        actions={
+          activeRel && canCreate ? (
+            <Button
+              variant="primary"
+              size="md"
+              icon={<Plus size={14} />}
+              disabled={!canGrantNow}
+              title={canGrantNow ? undefined : '合作关系未生效，暂不可新增品种授权'}
+              onClick={() => setFormTarget('create')}
+            >
+              新建授权
+            </Button>
+          ) : undefined
+        }
       />
+
       <div style={{ flex: 1, overflow: 'auto', padding: 16 }}>
-        <div style={{ marginBottom: 12 }}>
-          <InfoBanner>本药厂对服务商的企业间授权，与服务商内部对员工的授权相互独立：服务商为员工授予时，只能在本页已授范围内收窄。仅合作关系生效时可新增或撤销授权。</InfoBanner>
-        </div>
-        <div style={{ display: 'flex', gap: 12, alignItems: 'flex-start' }}>
-          {/* 左：合作服务商选择 */}
-          <div style={{ width: 240, flexShrink: 0, background: '#fff', border: '1px solid var(--color-border)', borderRadius: 8, padding: 12 }}>
-            <div style={{ fontSize: 'var(--fs-12)', fontWeight: 600, color: '#667085', marginBottom: 8 }}>合作服务商</div>
-            {rels.length === 0 ? (
-              <div style={{ fontSize: 'var(--fs-12)', color: '#9CA3AF' }}>暂无合作服务商</div>
+        <div style={{ display: 'flex', gap: 14, alignItems: 'flex-start' }}>
+          {/* 左侧：授权服务商列表（一家服务商一行 + 搜索） */}
+          <div style={{ width: 256, flexShrink: 0, background: '#fff', border: '1px solid var(--color-border)', borderRadius: 8, padding: 12 }}>
+            <div style={{ fontSize: 'var(--fs-12)', fontWeight: 600, color: '#475467', marginBottom: 8 }}>
+              授权服务商（{rels.length}）
+            </div>
+            <div style={{ position: 'relative', marginBottom: 10 }}>
+              <Search size={13} style={{ position: 'absolute', left: 9, top: '50%', transform: 'translateY(-50%)', color: '#9CA3AF' }} aria-hidden />
+              <input
+                value={providerSearch}
+                onChange={(e) => setProviderSearch(e.target.value)}
+                placeholder="搜索服务商…"
+                aria-label="搜索授权服务商"
+                style={{ ...inputStyle, paddingLeft: 28, height: 32, fontSize: 'var(--fs-12)' }}
+              />
+            </div>
+
+            {visibleRels.length === 0 ? (
+              <div style={{ fontSize: 'var(--fs-12)', color: '#9CA3AF', padding: '12px 4px', textAlign: 'center' }}>
+                {rels.length === 0 ? '暂无授权服务商' : '无匹配服务商'}
+              </div>
             ) : (
-              <div style={{ display: 'grid', gap: 6 }}>
-                {rels.map(rel => (
-                  <button key={rel.id} type="button" onClick={() => { setSelectedRel(rel.id); setQuery(''); void expanded; }}
-                    style={{
-                      display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, padding: '8px 10px', textAlign: 'left',
-                      border: `1px solid ${rel.id === activeRel?.id ? 'var(--color-brand)' : 'var(--color-border)'}`,
-                      background: rel.id === activeRel?.id ? 'var(--color-brand-subtle)' : '#fff',
-                      borderRadius: 6, cursor: 'pointer',
-                    }}
-                  >
-                    <span style={{ fontSize: 'var(--fs-13)', fontWeight: 500, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{tenantNameOf(rel.providerTenantId)}</span>
-                    {rel.status !== 'active' && <span style={{ fontSize: 'var(--fs-11)', color: rel.status === 'terminated' ? '#6B7280' : '#C77A16', flexShrink: 0 }}>{rel.status === 'terminated' ? '已终止' : '已暂停'}</span>}
-                  </button>
-                ))}
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                {visibleRels.map((rel) => {
+                  const selected = rel.id === activeRel?.id;
+                  const count = new Set(
+                    varietyAuthsOf(rel.id)
+                      .filter((a) => businessAuthRuntimeStatus(a) === 'active')
+                      .flatMap((a) => a.items),
+                  ).size;
+                  return (
+                    <button
+                      key={rel.id}
+                      type="button"
+                      onClick={() => {
+                        setSelectedProviderId(rel.providerTenantId);
+                        setFilters(EMPTY_FILTERS);
+                        setApplied(EMPTY_FILTERS);
+                      }}
+                      style={{
+                        display: 'flex',
+                        flexDirection: 'column',
+                        gap: 6,
+                        padding: '9px 10px',
+                        textAlign: 'left',
+                        border: `1px solid ${selected ? 'var(--color-brand)' : 'var(--color-border)'}`,
+                        background: selected ? 'var(--color-brand-subtle)' : '#fff',
+                        borderRadius: 6,
+                        cursor: 'pointer',
+                      }}
+                    >
+                      <div style={{ fontSize: 'var(--fs-13)', fontWeight: 600, color: 'var(--color-text-1)', ...ellipsis }}>
+                        {tenantNameOf(rel.providerTenantId)}
+                      </div>
+                      <div style={{ fontSize: 'var(--fs-11)', color: count > 0 ? '#475467' : '#98A2B3' }}>
+                        {count > 0 ? `已授权 ${count} 个品种` : '暂无品种授权'}
+                      </div>
+                    </button>
+                  );
+                })}
               </div>
             )}
           </div>
 
-          {/* 右：授权清单（独立字段列） */}
-          <div style={{ flex: 1, minWidth: 0, background: '#fff', border: '1px solid var(--color-border)', borderRadius: 8, overflow: 'hidden' }}>
+          {/* 右侧：授权概况 + 筛选栏 + 授权清单 */}
+          <div style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 12 }}>
             {!activeRel ? (
-              <EmptyState title="请选择合作服务商" description="从左侧选择一个服务商查看与管理其业务授权。" />
+              <div style={{ background: '#fff', border: '1px solid var(--color-border)', borderRadius: 8 }}>
+                <EmptyState title="请选择授权服务商" description="从左侧选择一个服务商查看与管理其品种授权。" />
+              </div>
             ) : (
               <>
-                <div style={{ padding: '12px 16px', borderBottom: '1px solid var(--color-border)', display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-                  <span style={{ fontSize: 'var(--fs-14)', fontWeight: 600 }}>{tenantNameOf(activeRel.providerTenantId)}</span>
-                  <span style={{ fontSize: 'var(--fs-12)', color: '#9CA3AF' }}>合作生效 {activeRel.effectiveFrom}</span>
-                  {activeRel.status !== 'active' && <span style={{ fontSize: 'var(--fs-12)', color: '#C77A16' }}>· 合作{activeRel.status === 'terminated' ? '已终止' : '已暂停'}，不能新增或撤销业务授权（仅有效合作关系可维护）</span>}
-                  <span style={{ flex: 1 }} />
-                  <span style={{ position: 'relative', display: 'inline-flex', alignItems: 'center' }}>
-                    <Search size={14} style={{ position: 'absolute', left: 8, color: '#9CA3AF' }} aria-hidden />
-                    <input
-                      value={query}
-                      onChange={e => setQuery(e.target.value)}
-                      placeholder="搜索品种 / 区域 / 状态…"
-                      aria-label="搜索业务授权"
-                      style={{ ...inputStyle, paddingLeft: 28, width: 220 }}
-                    />
-                  </span>
+                <div style={{ background: '#fff', border: '1px solid var(--color-border)', borderRadius: 8, padding: '12px 16px', display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 12 }}>
+                  <div>
+                    <div style={labelStyle}>授权服务商</div>
+                    <div style={{ fontSize: 'var(--fs-13)', fontWeight: 600, color: 'var(--color-text-1)', ...ellipsis }}>{providerName}</div>
+                  </div>
+                  <div>
+                    <div style={labelStyle}>已授权品种</div>
+                    <div style={{ fontSize: 'var(--fs-13)', fontWeight: 600, color: activeVarietyCount > 0 ? '#248A5A' : '#C77A16' }}>
+                      {activeVarietyCount} 个
+                    </div>
+                  </div>
+                  <div>
+                    <div style={labelStyle}>覆盖区域</div>
+                    <div style={{ fontSize: 'var(--fs-13)', fontWeight: 600, color: 'var(--color-text-1)' }}>{activeRegionCount} 个</div>
+                  </div>
                 </div>
-                <div style={{ overflowX: 'auto' }}>
-                  <table style={{ width: '100%', borderCollapse: 'collapse', minWidth: 860 }}>
-                    <thead>
-                      <tr>{['授权内容', '品种名称', '授权区域', '授权状态', '生效期', '授予人 · 时间', '操作'].map(h => <th key={h} style={thStyle}>{h}</th>)}</tr>
-                    </thead>
-                    <tbody>
-                      {filteredAuths.length === 0 ? (
-                        <tr><td colSpan={7} style={{ padding: 0 }}><EmptyState title={query ? '没有匹配的授权记录' : '尚无业务授权'} description={query ? '调整搜索条件后重试。' : '该服务商暂无任何授权——配置品种授权后才能承接本厂业务；点击右上角「新建授权」开始。'} /></td></tr>
-                      ) : (
-                        filteredAuths.map(a => {
-                          const runtime = businessAuthRuntimeStatus(a);
-                          const regions = authRegionsOf(a, relRegions);
-                          return (
-                            <tr key={a.id}>
-                              <td style={tdStyle}>{businessAuthKindLabel(a.kind)}</td>
-                              <td style={tdStyle}>{a.kind === 'variety' ? a.items.join('、') : '—'}</td>
-                              <td style={{ ...tdStyle, color: regions.length ? undefined : '#9CA3AF' }}>{regions.length ? regions.join('、') : '不限'}</td>
-                              <td style={tdStyle}><StatusTag status={businessAuthStatusLabel(runtime)} size="sm" /></td>
-                              <td style={{ ...tdStyle, whiteSpace: 'nowrap', fontSize: 'var(--fs-12)', fontFamily: "'JetBrains Mono', monospace" }}>
-                                {a.effectiveFrom ?? a.grantedAt.slice(0, 10)} ~ {a.effectiveTo ?? '长期'}
-                              </td>
-                              <td style={{ ...tdStyle, whiteSpace: 'nowrap', fontSize: 'var(--fs-12)' }}>
-                                {a.grantedBy} · {a.grantedAt}
-                                {runtime === 'revoked' && <div style={{ color: '#C73A3A' }}>{a.revokedBy} 撤销：{a.reason}</div>}
-                              </td>
-                              <td style={tdStyle}>
-                                {canEdit && runtime === 'active' && (
-                                  <Button
-                                    variant="ghost"
-                                    size="sm"
-                                    icon={<Trash2 size={13} />}
-                                    disabled={!relActive}
-                                    title={relActive ? undefined : '合作关系未生效，不能撤销业务授权'}
-                                    onClick={() => setRevoke({ authId: a.id, label: `${businessAuthKindLabel(a.kind)}：${a.items.join('、')}`, reason: '', error: '' })}
-                                  >
-                                    撤销
-                                  </Button>
-                                )}
-                              </td>
-                            </tr>
-                          );
-                        })
-                      )}
-                    </tbody>
-                  </table>
+
+                <FilterBar
+                  fields={[
+                    { id: 'kw', label: '关键词', type: 'text', placeholder: '品种 / 区域', width: 220 },
+                    {
+                      id: 'status',
+                      label: '授权状态',
+                      type: 'select',
+                      options: [
+                        { value: '', label: '全部状态' },
+                        { value: 'active', label: '生效' },
+                        { value: 'revoked', label: '已撤销' },
+                      ],
+                    },
+                  ]}
+                  values={filters}
+                  onChange={(id, val) => setFilters((p) => ({ ...p, [id]: val }))}
+                  onSearch={() => setApplied(filters)}
+                  onReset={() => {
+                    setFilters(EMPTY_FILTERS);
+                    setApplied(EMPTY_FILTERS);
+                  }}
+                  stats={
+                    <span style={{ fontSize: 'var(--fs-12)', color: '#667085' }}>
+                      共 <strong style={{ color: 'var(--color-text-1)' }}>{filteredAuths.length}</strong> 条
+                    </span>
+                  }
+                />
+
+                {/* 授权清单：品种 / 区域默认只显示前 4 个，鼠标移入看全部 */}
+                <div style={{ background: '#fff', border: '1px solid var(--color-border)', borderRadius: 8, overflow: 'hidden' }}>
+                  <div style={{ overflowX: 'auto' }}>
+                    <table style={{ width: '100%', tableLayout: 'fixed', borderCollapse: 'collapse', minWidth: 720 }}>
+                      <thead>
+                        <tr>
+                          {COLUMNS.map((c) => (
+                            <th key={c.title} style={{ ...thStyle, whiteSpace: 'nowrap', width: c.width }}>{c.title}</th>
+                          ))}
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {filteredAuths.length === 0 ? (
+                          <tr>
+                            <td colSpan={5} style={{ padding: 0 }}>
+                              <EmptyState
+                                title={relAuths.length === 0 ? '尚无品种授权' : '没有匹配的授权记录'}
+                                description={
+                                  relAuths.length === 0
+                                    ? '该服务商暂无品种授权——授权后才能承接本厂业务；点击右上角「新建授权」开始。'
+                                    : '调整筛选条件后重试。'
+                                }
+                              />
+                            </td>
+                          </tr>
+                        ) : (
+                          filteredAuths.map((a) => {
+                            const runtime = businessAuthRuntimeStatus(a);
+                            const regions = regionsOf(a);
+                            const rowEditable = canRevokeNow && (runtime === 'active' || runtime === 'pending');
+                            const canEditRow = canEdit && rowEditable;
+                            const canRevokeRow = canDelete && rowEditable;
+                            return (
+                              <tr key={a.id}>
+                                <td style={{ ...tdStyle, fontWeight: 500 }}>
+                                  <HoverNames label="授权品种" names={a.items} />
+                                </td>
+                                <td style={{ ...tdStyle, color: regions.length > 0 ? '#344054' : '#9CA3AF' }}>
+                                  {regions.length > 0 ? <HoverNames label="授权区域" names={regions} /> : '不限'}
+                                </td>
+                                <td style={{ ...tdStyle, whiteSpace: 'nowrap' }}>
+                                  <StatusTag status={businessAuthStatusLabel(runtime)} size="sm" />
+                                </td>
+                                <td style={{ ...tdStyle, whiteSpace: 'nowrap', fontSize: 'var(--fs-12)' }}>
+                                  <span className="font-mono-nums">{a.grantedAt}</span>
+                                </td>
+                                <td style={{ ...tdStyle, whiteSpace: 'nowrap' }}>
+                                  <div style={{ display: 'flex', gap: 4, alignItems: 'center' }}>
+                                    <Button variant="ghost" size="sm" icon={<Eye size={13} />} onClick={() => setDetailAuth(a)}>
+                                      详情
+                                    </Button>
+                                    {canEditRow && (
+                                      <Button
+                                        variant="ghost"
+                                        size="sm"
+                                        icon={<Pencil size={13} />}
+                                        onClick={() => setFormTarget(a)}
+                                      >
+                                        编辑
+                                      </Button>
+                                    )}
+                                    {canRevokeRow && (
+                                      <Button
+                                        variant="ghost"
+                                        size="sm"
+                                        icon={<Trash2 size={13} />}
+                                        onClick={() => setRevokeTarget(a)}
+                                      >
+                                        撤销
+                                      </Button>
+                                    )}
+                                  </div>
+                                </td>
+                              </tr>
+                            );
+                          })
+                        )}
+                      </tbody>
+                    </table>
+                  </div>
                 </div>
               </>
             )}
@@ -266,87 +466,39 @@ export function BusinessAuthorization({ addToast, focusProviderTenantId }: Props
         </div>
       </div>
 
-      {/* 新建授权 */}
-      {grant && (
-        <Modal open title="新建业务授权" onClose={() => setGrant(null)} width={620}
-          footer={<><Button variant="outline" onClick={() => setGrant(null)}>取消</Button><Button variant="primary" onClick={submitGrant}>确认授予</Button></>}
-        >
-          <div style={{ display: 'grid', gap: 12 }}>
-            {grant.error && <div style={{ color: '#C73A3A', fontSize: 'var(--fs-13)' }}>{grant.error}</div>}
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
-              <Field label="服务提供方"><div style={{ ...inputStyle, background: '#F9FAFB' }}>{grant.providerName}</div></Field>
-              <Field label="药品上市许可持有人"><div style={{ ...inputStyle, background: '#F9FAFB' }}>{pharmaName}</div></Field>
-            </div>
-            <Field label="授权内容" required>
-              <select value={grant.kind} onChange={e => setGrant({ ...grant, kind: e.target.value as BusinessAuthKind, items: [], lineRegions: [] })} style={inputStyle}>
-                <option value="variety">品种</option>
-                <option value="project">项目</option>
-                <option value="region">区域</option>
-              </select>
-            </Field>
-            <Field label={grant.kind === 'variety' ? '品种名称' : '授权内容明细'} required hint="可多选">
-              <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-                {itemOptions(grant.kind).map(opt => (
-                  <button key={opt} type="button" onClick={() => toggleItem(opt, !grant.items.includes(opt))}
-                    style={{
-                      padding: '4px 10px', borderRadius: 999, fontSize: 'var(--fs-12)', cursor: 'pointer',
-                      border: `1px solid ${grant.items.includes(opt) ? 'var(--color-brand)' : 'var(--color-border)'}`,
-                      background: grant.items.includes(opt) ? 'var(--color-brand-subtle)' : '#fff',
-                      color: grant.items.includes(opt) ? 'var(--color-brand)' : '#374151',
-                    }}
-                  >
-                    {opt}
-                  </button>
-                ))}
-              </div>
-            </Field>
-            {grant.kind === 'variety' && (
-              <Field label="授权区域" hint="不选 = 回退该关系区域授权；区域只在药厂侧授权时配置，服务商只读派生">
-                <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-                  {REGION_SCOPE_OPTIONS.map(region => (
-                    <button key={region} type="button" onClick={() => toggleLineRegion(region, !grant.lineRegions.includes(region))}
-                      style={{
-                        padding: '4px 10px', borderRadius: 999, fontSize: 'var(--fs-12)', cursor: 'pointer',
-                        border: `1px solid ${grant.lineRegions.includes(region) ? 'var(--color-brand)' : 'var(--color-border)'}`,
-                        background: grant.lineRegions.includes(region) ? 'var(--color-brand-subtle)' : '#fff',
-                        color: grant.lineRegions.includes(region) ? 'var(--color-brand)' : '#374151',
-                      }}
-                    >
-                      {region}
-                    </button>
-                  ))}
-                </div>
-              </Field>
-            )}
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
-              <Field label="生效日期" required>
-                <input type="date" value={grant.effectiveFrom} onChange={e => setGrant({ ...grant, effectiveFrom: e.target.value, error: '' })} style={inputStyle} />
-              </Field>
-              <Field label="失效日期" hint="留空 = 长期有效">
-                <input type="date" value={grant.effectiveTo} onChange={e => setGrant({ ...grant, effectiveTo: e.target.value, error: '' })} style={inputStyle} />
-              </Field>
-            </div>
-            <Field label="授予原因" required>
-              <input value={grant.reason} onChange={e => setGrant({ ...grant, reason: e.target.value, error: '' })} style={inputStyle} placeholder="例如：2026 H2 陕西区域推广合作" />
-            </Field>
-          </div>
-        </Modal>
+      {/* 新建 / 编辑品种授权 */}
+      {formTarget && activeRel && (
+        <VarietyAuthFormModal
+          mode={editingAuth ? 'edit' : 'create'}
+          providerName={providerName}
+          pharmaName={pharmaName}
+          varietyOptions={varietyOptions}
+          initial={editingAuth && editRegions ? { items: editingAuth.items, lineRegions: editRegions.values } : undefined}
+          extraRegionOptions={editRegions?.extraOptions}
+          onClose={() => setFormTarget(null)}
+          onSubmit={(value) => (editingAuth ? submitEdit(editingAuth, value) : submitGrant(value))}
+        />
       )}
 
-      {/* 撤销 */}
-      {revoke && (
-        <Modal open title="撤销业务授权" onClose={() => setRevoke(null)} width={520}
-          footer={<><Button variant="outline" onClick={() => setRevoke(null)}>取消</Button><Button variant="danger" onClick={submitRevoke}>确认撤销</Button></>}
-        >
-          <div style={{ display: 'grid', gap: 12 }}>
-            {revoke.error && <div style={{ color: '#C73A3A', fontSize: 'var(--fs-13)' }}>{revoke.error}</div>}
-            <div style={{ fontSize: 'var(--fs-13)' }}><span style={{ color: '#9CA3AF' }}>撤销内容 </span><strong>{revoke.label}</strong></div>
-            <InfoBanner tone="warning">撤销后该服务商全员对应业务即时不可操作（员工授权无法绕过药厂授权）。历史记录保留可查。</InfoBanner>
-            <Field label="撤销原因" required>
-              <input value={revoke.reason} onChange={e => setRevoke({ ...revoke, reason: e.target.value, error: '' })} style={inputStyle} placeholder="例如：合作范围调整" />
-            </Field>
-          </div>
-        </Modal>
+      {/* 撤销品种授权 */}
+      {revokeTarget && (
+        <ConfirmDialog
+          open
+          title="撤销品种授权"
+          description={`撤销后，「${providerName}」对应品种的业务即时不可操作，历史记录保留。`}
+          impact={`授权品种：${revokeTarget.items.join('、')}`}
+          confirmLabel="确认撤销"
+          onCancel={() => setRevokeTarget(null)}
+          onConfirm={submitRevoke}
+        />
+      )}
+
+      {/* 品种授权详情 */}
+      {detailAuth && activeRel && (
+        <VarietyAuthDetailModal
+          detail={{ providerName, pharmaName, auth: detailAuth, regions: regionsOf(detailAuth) }}
+          onClose={() => setDetailAuth(null)}
+        />
       )}
     </div>
   );

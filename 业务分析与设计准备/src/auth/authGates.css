@@ -384,10 +384,16 @@
   color: #B45309;
 }
 
-.auth-gate-tag--block {
-  background: rgba(100, 116, 139, 0.08);
+.auth-gate-tag--muted {
+  background: rgba(100, 116, 139, 0.1);
   border: 1px solid rgba(100, 116, 139, 0.28);
-  color: #64748B;
+  color: #475569;
+}
+
+.auth-gate-tag--block {
+  background: rgba(220, 38, 38, 0.07);
+  border: 1px solid rgba(220, 38, 38, 0.24);
+  color: #B91C1C;
 }
 
 /* ── 四步口径步数条（企业验证 → 短信验证 → 角色确认 → 选择服务药厂） ── */
@@ -483,6 +489,13 @@
   color: #92400E;
 }
 .auth-gate-note--warn svg { color: #B45309; }
+
+.auth-gate-note--muted {
+  background: rgba(100, 116, 139, 0.08);
+  border: 1px solid rgba(100, 116, 139, 0.25);
+  color: #334155;
+}
+.auth-gate-note--muted svg { color: #475569; }
 
 /* ── 按钮：主按钮 = 渐变薄荷绿（同登录按钮），次按钮 = 薄荷描边软底 ── */
 .auth-gate-actions {
@@ -581,7 +594,102 @@
   to   { transform: rotate(360deg); }
 }
 
-/* ── 选药厂页 ── */
+/* ── 选药厂页（宽幅双列工作空间选择器布局） ── */
+.pharma-gate--wide .auth-gate-stage {
+  max-width: 900px;
+  padding-top: 28px;
+  padding-bottom: 32px;
+}
+
+.pharma-gate--wide .auth-gate-card {
+  padding: 24px 28px 22px;
+  min-height: 0;
+}
+
+.pharma-gate-toprow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+
+.pharma-gate-toprow .auth-gate-steps {
+  margin: 0;
+}
+
+.pharma-gate-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+  padding-bottom: 16px;
+  margin-bottom: 16px;
+  border-bottom: 1px solid rgba(200, 215, 235, 0.55);
+}
+
+.pharma-gate-header-main {
+  min-width: 0;
+  flex: 1 1 300px;
+}
+
+.pharma-gate-header-main .auth-gate-title {
+  margin: 0 0 4px;
+  font-size: 20px;
+}
+
+.pharma-gate-header-main .auth-gate-subtitle {
+  margin: 0;
+}
+
+.pharma-gate-idpill {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 3px;
+  padding: 8px 13px;
+  border-radius: 11px;
+  background: rgba(25, 197, 154, 0.05);
+  border: 1px solid rgba(25, 197, 154, 0.2);
+  flex-shrink: 0;
+}
+
+.pharma-gate-idpill-org {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: var(--fs-13);
+  font-weight: 600;
+  color: var(--lg-text-1);
+}
+
+.pharma-gate-idpill-org svg {
+  color: var(--lg-brand-dim);
+  flex-shrink: 0;
+}
+
+.pharma-gate-idpill-user {
+  font-size: var(--fs-12);
+  color: var(--lg-text-2);
+}
+
+.pharma-gate-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+@media (max-width: 720px) {
+  .pharma-gate-grid {
+    grid-template-columns: 1fr;
+  }
+  .pharma-gate-idpill {
+    align-items: flex-start;
+    width: 100%;
+  }
+}
+
 .pharma-gate-switchhead {
   display: flex;
   align-items: center;
@@ -680,17 +788,105 @@
 
 .pharma-gate-card-item {
   display: flex;
-  align-items: flex-start;
-  gap: 12px;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px;
   width: 100%;
   text-align: left;
   font-family: inherit;
-  background: rgba(255, 255, 255, 0.95);
+  background: rgba(255, 255, 255, 0.96);
   border: 1px solid var(--lg-input-border);
-  border-radius: 14px;
-  padding: 14px 16px;
+  border-radius: 13px;
+  padding: 13px 15px;
   cursor: pointer;
-  transition: border-color 180ms ease, box-shadow 180ms ease, transform 180ms ease;
+  transition: border-color 160ms ease, box-shadow 160ms ease, transform 160ms ease, background 160ms ease;
+}
+
+.pharma-gate-card-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.pharma-gate-card-meta-inline {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+  font-size: var(--fs-12);
+  color: var(--lg-text-2);
+  line-height: 1.45;
+}
+
+.pharma-gate-card-meta-inline > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.pharma-gate-card-meta-inline svg {
+  color: var(--lg-text-3);
+  flex-shrink: 0;
+}
+
+.pharma-gate-card-tiptext {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  line-height: 1.45;
+}
+
+.pharma-gate-card-blocked-tip {
+  font-size: var(--fs-12);
+  color: var(--lg-text-2);
+  line-height: 1.45;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.pharma-gate-footerbar {
+  margin-top: 18px;
+  padding-top: 16px;
+  border-top: 1px solid rgba(200, 215, 235, 0.55);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+
+.pharma-gate-footerbar-left {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--fs-12);
+  color: var(--lg-text-2);
+}
+
+.pharma-gate-footerbar-left svg {
+  color: #2563EB;
+  flex-shrink: 0;
+}
+
+.pharma-gate-footerbar-right {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-left: auto;
+}
+
+.pharma-gate-footerbar-right .auth-gate-btn {
+  height: 40px;
+  padding: 0 18px;
+  border-radius: 10px;
+}
+
+.pharma-gate-enterbtn {
+  min-width: 156px;
 }
 
 .pharma-gate-card-item:hover:not(:disabled):not(.pharma-gate-card-item--paused) {
@@ -783,17 +979,45 @@
   margin-top: 2px;
 }
 
-/* 可进入但带备案警告的卡片：警告提示行 */
+/* 可进入但带备案警告 / 暂停收尾的卡片：紧凑提示行 */
 .pharma-gate-card-warn {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  font-size: var(--fs-12);
   color: #92400E !important;
-  background: rgba(217, 119, 6, 0.05);
-  border: 1px dashed rgba(217, 119, 6, 0.25);
+  background: rgba(217, 119, 6, 0.06);
+  border: 1px dashed rgba(217, 119, 6, 0.28);
   border-radius: 8px;
   padding: 6px 8px;
+  margin-top: auto;
+}
+
+.pharma-gate-card-warn svg {
+  color: #B45309 !important;
+  flex-shrink: 0;
   margin-top: 2px;
 }
 
-.pharma-gate-card-warn svg { color: #B45309 !important; }
+/* 可进入但已终止（只读归档）的卡片：中性灰提示行 */
+.pharma-gate-card-muted {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  font-size: var(--fs-12);
+  color: #475569 !important;
+  background: rgba(100, 116, 139, 0.06);
+  border: 1px dashed rgba(100, 116, 139, 0.28);
+  border-radius: 8px;
+  padding: 6px 8px;
+  margin-top: auto;
+}
+
+.pharma-gate-card-muted svg {
+  color: #64748B !important;
+  flex-shrink: 0;
+  margin-top: 2px;
+}
 
 /* ── 空态：全部药厂不可用（认证已完成，不可用原因清单可见） ── */
 .pharma-gate-empty {

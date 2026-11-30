@@ -164,7 +164,16 @@ export function VisitManagement({ addToast, navigate, navFocus }: VisitManagemen
   const isProvider = can('hospital-visits', 'approve');
   // 统一过滤口径（P0-C）：当前服务商 + 当前服务药厂 + 已授权品种 + 派生区域；
   // 范围失效默认拒绝；备案类警告只拦学术拜访动作，不拦登录与查看（§8.2）
-  const { denied, scope, isProviderSession, isPharmaSession, matchesProviderRow, matchesPharmaRow } = useServingScope();
+  const {
+    denied,
+    scope,
+    isProviderSession,
+    isPharmaSession,
+    canCreateNewBiz,
+    isReadOnlyArchive,
+    matchesProviderRow,
+    matchesPharmaRow,
+  } = useServingScope();
   // 药厂会话按部门管理区域叠加过滤（D2/D3）：拜访行无区域字段，经 taskId→任务服务地区解析；
   // 无 taskId 的散点记录回退 (服务商,品种)→授权链解析；非药厂会话不过滤
   const { tasks } = useTaskData();
@@ -450,12 +459,22 @@ export function VisitManagement({ addToast, navigate, navFocus }: VisitManagemen
           </>
         );
       })()}
-      {isProvider && selected.length > 0 && (
+      {isProvider && !isReadOnlyArchive && selected.length > 0 && (
         <>
           <span style={{ fontSize: 'var(--fs-13)', color: '#667085', padding: '0 4px' }}>已选 {selected.length} 条</span>
           <Button variant="secondary" size="sm" icon={<CheckCircle size={13} />} onClick={handleBatchApprove}>批量审核通过</Button>
           <Button variant="secondary" size="sm" icon={<XCircle size={13} />} onClick={handleBatchReject} style={{ color: '#C73A3A' }}>批量驳回</Button>
-          <Button variant="secondary" size="sm" icon={<Trash2 size={13} />} onClick={() => setDeleteTarget('batch')} style={{ color: '#C73A3A' }}>批量删除</Button>
+          <Button
+            variant="secondary"
+            size="sm"
+            icon={<Trash2 size={13} />}
+            disabled={!canCreateNewBiz}
+            title={!canCreateNewBiz ? '合作已暂停，禁止删除历史拜访记录' : undefined}
+            onClick={() => setDeleteTarget('batch')}
+            style={{ color: '#C73A3A' }}
+          >
+            批量删除
+          </Button>
         </>
       )}
     </>
@@ -660,7 +679,7 @@ export function VisitManagement({ addToast, navigate, navFocus }: VisitManagemen
                     <td style={{ padding: '10px 12px' }}>
                       {(() => {
                         const canAudit =
-                          (isProvider && record.auditStatus === '待审核' && !(filingBlocked && isAcademicVisit(record))) ||
+                          (isProvider && !isReadOnlyArchive && record.auditStatus === '待审核' && !(filingBlocked && isAcademicVisit(record))) ||
                           (!isProvider && recordPendingAcceptance(record));
                         return (
                           <div style={{ display: 'flex', gap: 6, alignItems: 'center', whiteSpace: 'nowrap' }}>
@@ -720,7 +739,7 @@ export function VisitManagement({ addToast, navigate, navFocus }: VisitManagemen
                   </>
                 );
               })()}
-              {isProvider && drawerRecord.auditStatus === '待审核' && (
+              {isProvider && !isReadOnlyArchive && drawerRecord.auditStatus === '待审核' && (
                 <>
                   <Button
                     variant="primary"

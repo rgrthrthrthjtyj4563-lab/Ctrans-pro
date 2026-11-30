@@ -5,10 +5,16 @@
   "type": "module",
   "scripts": {
     "dev": "vite --host 0.0.0.0",
+    "prebuild": "node scripts/boundary-guard.mjs check",
     "build": "vite build",
     "preview": "vite preview",
     "test": "vitest run",
-    "format": "oxfmt"
+    "format": "oxfmt",
+    "guard:check": "node scripts/boundary-guard.mjs check",
+    "guard:lock": "node scripts/boundary-guard.mjs lock",
+    "guard:unlock": "node scripts/boundary-guard.mjs unlock",
+    "guard:baseline": "node scripts/boundary-guard.mjs baseline",
+    "guard:status": "node scripts/boundary-guard.mjs status"
   },
   "dependencies": {
     "lucide-react": "^1.33.0",

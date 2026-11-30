@@ -10,7 +10,7 @@
  * 完整门页（可进入 + 警告 + 禁用并列），不可用原因始终可见。
  */
 import { useEffect, useRef, useState } from "react";
-import { Ban, Building2, Check, Clock, Info, MapPin, TriangleAlert, Users, X } from "lucide-react";
+import { Archive, Ban, Building2, Check, Clock, Info, MapPin, TriangleAlert, Users, X } from "lucide-react";
 import { BrandMark } from "../components/Brand";
 import { LoginBackdrop } from "./LoginBackdrop";
 import "./loginShell.css";
@@ -35,23 +35,41 @@ interface PharmaGateProps {
   onClose?: () => void;
 }
 
-/** 卡片状态 → 标签与用户提示（文案表口径；blockedKind 优先于 warningKind） */
+/** 卡片状态 → 标签与用户提示（三态极简口径；blockedKind 优先于状态与 warningKind） */
 function pharmaStateMeta(p: ServingPharma): {
   tag: string;
-  tone: "ok" | "warn" | "block";
+  tone: "ok" | "warn" | "muted" | "block";
   tip: string;
 } {
-  if (p.status === "paused" || p.blockedKind === "cooperation_paused") {
+  if (p.blockedKind === "cooperation_paused") {
     return { tag: "合作暂停", tone: "block", tip: "合作关系已暂停，暂不可进入。恢复合作由药厂控制，请联系企业管理员。" };
   }
   if (p.blockedKind === "cooperation_terminated") {
-    return { tag: "合作终止", tone: "block", tip: "本服务商与该药厂的合作已终止，无法进入其业务空间。" };
+    return { tag: "合作终止", tone: "block", tip: "本服务商与该药厂不存在合作关系，无法进入其业务空间。" };
   }
   if (p.blockedKind === "no_valid_variety") {
     return { tag: "业务授权撤销", tone: "block", tip: "药厂已收回本服务商在该药厂的品种授权，暂无可操作业务。请联系药厂或服务商管理员。" };
   }
   if (p.blockedKind === "no_scope") {
     return { tag: "未分配范围", tone: "block", tip: "尚未分配该药厂的服务范围，请联系服务商管理员在「角色与数据范围」中配置。" };
+  }
+  if (p.status === "paused") {
+    return {
+      tag: "已暂停 · 仅收尾",
+      tone: "warn",
+      tip: p.pausedReason
+        ? `合作已暂停（${p.pausedReason}），可进入完成在途任务收尾与查阅历史数据，不可开展新业务。`
+        : "合作已暂停，可进入完成在途任务收尾与查阅历史数据，不可开展新业务。",
+    };
+  }
+  if (p.status === "terminated") {
+    return {
+      tag: "已终止 · 只读归档",
+      tone: "muted",
+      tip: p.pausedReason
+        ? `合作已终止（${p.pausedReason}），可进入查阅与导出历史数据，不可进行业务操作。`
+        : "合作已终止，可进入查阅与导出历史数据，不可进行业务操作。",
+    };
   }
   if (p.warningKind === "filing_pending") {
     return { tag: "备案待审核", tone: "warn", tip: "备案正在审核中，可查看通知和补充材料，暂不可开展学术拜访。" };
@@ -142,20 +160,29 @@ export function PharmaGate({
     }
   };
 
-  const tagClass = (tone: "ok" | "warn" | "block") =>
-    tone === "ok" ? "auth-gate-tag auth-gate-tag--ok" : tone === "warn" ? "auth-gate-tag auth-gate-tag--warn" : "auth-gate-tag auth-gate-tag--block";
+  const tagClass = (tone: "ok" | "warn" | "muted" | "block") =>
+    tone === "ok"
+      ? "auth-gate-tag auth-gate-tag--ok"
+      : tone === "warn"
+        ? "auth-gate-tag auth-gate-tag--warn"
+        : tone === "muted"
+          ? "auth-gate-tag auth-gate-tag--muted"
+          : "auth-gate-tag auth-gate-tag--block";
 
   return (
-    <div className="pharma-gate login-shell">
+    <div className={`pharma-gate login-shell${!isSingleDirect && enterable.length > 0 ? " pharma-gate--wide" : ""}`}>
       <LoginBackdrop />
       <div className="auth-gate-stage">
         {mode === "first" ? (
-          <div className="auth-gate-brand">
-            <BrandMark size={36} title="药合作" />
-            <div>
-              <div className="auth-gate-brand-name">药合作</div>
-              <div className="auth-gate-brand-sub">营销协同管理系统</div>
+          <div className="pharma-gate-toprow">
+            <div className="auth-gate-brand">
+              <BrandMark size={34} title="药合作" />
+              <div>
+                <div className="auth-gate-brand-name">药合作</div>
+                <div className="auth-gate-brand-sub">营销协同管理系统</div>
+              </div>
             </div>
+            <PharmaGateSteps />
           </div>
         ) : (
           <div className="pharma-gate-switchhead">
@@ -170,41 +197,31 @@ export function PharmaGate({
 
         <section className="auth-gate-card" aria-label="选择服务药厂">
           <div className="auth-gate-step">
-            {mode === "first" && <PharmaGateSteps />}
-            <h1 className="auth-gate-title">
-              {mode === "switch" ? "切换服务药厂" : "选择服务药厂"}
-            </h1>
-            <p className="auth-gate-subtitle">
-              {enterable.length === 0
-                ? "名下存在服务药厂记录，但当前全部不可进入。"
-                : isSingleDirect
-                  ? autoEnter
-                    ? "你当前只有一个有效服务药厂，正在自动进入。"
-                    : "你当前只有一个有效服务药厂，确认后即可进入。"
-                  : mode === "switch"
-                    ? "切换立即生效，无需重新验证手机号。"
-                    : "你同时参与多家药厂的服务工作。请选择本次要进入的业务空间。"}
-            </p>
-
-            <div className="pharma-gate-idcard">
-              <dl style={{ margin: 0 }}>
-                <div className="pharma-gate-idrow">
-                  <dt>所属企业</dt>
-                  <dd>{principal.tenantName}</dd>
+            <div className="pharma-gate-header">
+              <div className="pharma-gate-header-main">
+                <h1 className="auth-gate-title">
+                  {mode === "switch" ? "切换服务药厂" : "选择服务药厂"}
+                </h1>
+                <p className="auth-gate-subtitle">
+                  {enterable.length === 0
+                    ? "名下存在服务药厂记录，但当前全部不可进入。"
+                    : isSingleDirect
+                      ? autoEnter
+                        ? "你当前只有一个有效服务药厂，正在自动进入。"
+                        : "你当前只有一个有效服务药厂，确认后即可进入。"
+                      : mode === "switch"
+                        ? "切换立即生效，无需重新验证手机号；业务数据按所选药厂隔离。"
+                        : "你同时参与多家药厂的服务工作，请选择本次要进入的业务空间。"}
+                </p>
+              </div>
+              <div className="pharma-gate-idpill" title={`你的账号和人员档案仍属于${principal.tenantName}，选择药厂不会创建新的登录账号`}>
+                <div className="pharma-gate-idpill-org">
+                  <Building2 size={13} aria-hidden />
+                  <span>{principal.tenantName}</span>
                 </div>
-                <div className="pharma-gate-idrow">
-                  <dt>当前身份</dt>
-                  <dd>
-                    {principal.name} · {principal.roleNames.join(" + ")}
-                  </dd>
+                <div className="pharma-gate-idpill-user">
+                  {principal.name} · {principal.roleNames.join(" + ")}
                 </div>
-              </dl>
-              <div className="auth-gate-note auth-gate-note--brand" style={{ marginTop: 10 }} role="note">
-                <Info size={14} aria-hidden />
-                <span>
-                  你的账号和人员档案仍属于{principal.tenantName}。
-                  这里选择的是本次处理业务的药厂，不会创建新的登录账号。
-                </span>
               </div>
             </div>
 
@@ -280,11 +297,12 @@ export function PharmaGate({
               </>
             ) : (
               <>
-                <div className="pharma-gate-list" role="radiogroup" aria-label="选择本次进入的服务药厂">
+                <div className="pharma-gate-grid" role="radiogroup" aria-label="选择本次进入的服务药厂">
                   {enterable.map((pharma) => {
                     const isSelected = selectedId === pharma.id;
                     const isCurrent = principal.currentPharmaTenantId === pharma.id;
                     const meta = pharmaStateMeta(pharma);
+                    const showWorkGroup = Boolean(pharma.workGroup && pharma.workGroup !== principal.tenantName);
                     return (
                       <button
                         key={pharma.id}
@@ -294,52 +312,67 @@ export function PharmaGate({
                         className="pharma-gate-card-item"
                         disabled={busy}
                         onClick={() => setSelectedId(pharma.id)}
+                        onDoubleClick={() => {
+                          if (busy) return;
+                          setSelectedId(pharma.id);
+                          setConfirmOpen(true);
+                        }}
                       >
-                        <span className="pharma-gate-radio" aria-hidden>
-                          <Check size={13} strokeWidth={3} />
-                        </span>
-                        <span className="pharma-gate-card-body">
+                        <span className="pharma-gate-card-top">
                           <span className="pharma-gate-card-head">
                             <span className="pharma-gate-card-name">{pharma.name}</span>
                             <span className={tagClass(meta.tone)}>
                               {meta.tone === "warn" && <TriangleAlert size={11} aria-hidden />}
+                              {meta.tone === "muted" && <Archive size={11} aria-hidden />}
                               {meta.tag}
                             </span>
-                            {isCurrent && <span className="auth-gate-tag auth-gate-tag--brand">当前所在</span>}
+                            {isCurrent && <span className="auth-gate-tag auth-gate-tag--brand">当前</span>}
                           </span>
-                          <span className="pharma-gate-card-meta">
-                            {pharma.workGroup && (
-                              <span>
-                                <Users size={13} aria-hidden />
-                                承接范围：{pharma.workGroup}
-                              </span>
-                            )}
-                            {pharma.regions && (
-                              <span>
-                                <MapPin size={13} aria-hidden />
-                                服务区域：{pharma.regions}
-                              </span>
-                            )}
-                            {pharma.lastUsedAt && (
-                              <span>
-                                <Clock size={13} aria-hidden />
-                                最近使用：<span className="font-mono-nums">{pharma.lastUsedAt}</span>
-                              </span>
-                            )}
-                            {meta.tone === "warn" && (
-                              <span className="pharma-gate-card-warn">
-                                <TriangleAlert size={13} aria-hidden />
-                                {meta.tip}
-                              </span>
-                            )}
+                          <span className="pharma-gate-radio" aria-hidden>
+                            <Check size={12} strokeWidth={3} />
                           </span>
                         </span>
+
+                        <span className="pharma-gate-card-meta-inline">
+                          {showWorkGroup && (
+                            <span>
+                              <Users size={12} aria-hidden />
+                              {pharma.workGroup}
+                            </span>
+                          )}
+                          {pharma.regions && (
+                            <span>
+                              <MapPin size={12} aria-hidden />
+                              {pharma.regions}
+                            </span>
+                          )}
+                          {pharma.lastUsedAt && (
+                            <span>
+                              <Clock size={12} aria-hidden />
+                              <span className="font-mono-nums">{pharma.lastUsedAt}</span>
+                            </span>
+                          )}
+                        </span>
+
+                        {meta.tone === "warn" && (
+                          <span className="pharma-gate-card-warn" title={meta.tip}>
+                            <TriangleAlert size={12} aria-hidden />
+                            <span className="pharma-gate-card-tiptext">{meta.tip}</span>
+                          </span>
+                        )}
+                        {meta.tone === "muted" && (
+                          <span className="pharma-gate-card-muted" title={meta.tip}>
+                            <Archive size={12} aria-hidden />
+                            <span className="pharma-gate-card-tiptext">{meta.tip}</span>
+                          </span>
+                        )}
                       </button>
                     );
                   })}
 
                   {blocked.map((pharma) => {
                     const meta = pharmaStateMeta(pharma);
+                    const detail = pharma.pausedReason || meta.tip;
                     return (
                       <button
                         key={pharma.id}
@@ -348,23 +381,17 @@ export function PharmaGate({
                         aria-disabled="true"
                         onClick={() => handleBlockedClick(pharma)}
                       >
-                        <span className="pharma-gate-pausedicon" aria-hidden>
-                          <Ban size={12} />
-                        </span>
-                        <span className="pharma-gate-card-body">
+                        <span className="pharma-gate-card-top">
                           <span className="pharma-gate-card-head">
                             <span className="pharma-gate-card-name">{pharma.name}</span>
                             <span className={tagClass(meta.tone)}>{meta.tag}</span>
                           </span>
-                          <span className="pharma-gate-card-meta">
-                            <span>{meta.tip}</span>
-                            {pharma.pausedAt && (
-                              <span>
-                                暂停时间：<span className="font-mono-nums">{pharma.pausedAt}</span>
-                              </span>
-                            )}
-                            {pharma.pausedReason && <span>说明：{pharma.pausedReason}</span>}
+                          <span className="pharma-gate-pausedicon" aria-hidden>
+                            <Ban size={12} />
                           </span>
+                        </span>
+                        <span className="pharma-gate-card-blocked-tip" title={detail}>
+                          {detail}
                         </span>
                       </button>
                     );
@@ -372,39 +399,43 @@ export function PharmaGate({
                 </div>
 
                 {blockedTip && (
-                  <div className="auth-gate-note auth-gate-note--warn" style={{ marginTop: 10 }} role="alert">
+                  <div className="auth-gate-note auth-gate-note--warn" style={{ marginTop: 12 }} role="alert">
                     <Ban size={14} aria-hidden />
                     <span>{blockedTip}</span>
                   </div>
                 )}
 
-                <div className="auth-gate-actions">
-                  <div className="auth-gate-note auth-gate-note--info" role="note">
+                <div className="pharma-gate-footerbar">
+                  <div className="pharma-gate-footerbar-left">
                     <Info size={14} aria-hidden />
-                    <span>进入后，任务和业务数据仅显示所选药厂范围。</span>
+                    <span>
+                      进入后仅展示所选药厂数据 · 账号归属{principal.tenantName}不变
+                    </span>
                   </div>
-                  <button
-                    type="button"
-                    className="auth-gate-btn auth-gate-btn--primary auth-gate-btn--block"
-                    disabled={!selected || busy}
-                    onClick={() => selected && setConfirmOpen(true)}
-                  >
-                    {busy ? (
-                      <>
-                        <span className="auth-gate-spin auth-gate-spin--onbrand" aria-hidden />
-                        正在进入{selected?.name}…
-                      </>
-                    ) : selected ? (
-                      `进入${selected.name}`
-                    ) : (
-                      "请选择本次进入的服务药厂"
+                  <div className="pharma-gate-footerbar-right">
+                    {mode === "first" && onChangeAccount && (
+                      <button type="button" className="auth-gate-btn auth-gate-btn--secondary" onClick={onChangeAccount}>
+                        更换账号
+                      </button>
                     )}
-                  </button>
-                  {mode === "first" && onChangeAccount && (
-                    <button type="button" className="auth-gate-linkbtn" onClick={onChangeAccount}>
-                      更换账号
+                    <button
+                      type="button"
+                      className="auth-gate-btn auth-gate-btn--primary pharma-gate-enterbtn"
+                      disabled={!selected || busy}
+                      onClick={() => selected && setConfirmOpen(true)}
+                    >
+                      {busy ? (
+                        <>
+                          <span className="auth-gate-spin auth-gate-spin--onbrand" aria-hidden />
+                          正在进入{selected?.name}…
+                        </>
+                      ) : selected ? (
+                        `进入${selected.name}`
+                      ) : (
+                        "请选择服务药厂"
+                      )}
                     </button>
-                  )}
+                  </div>
                 </div>
               </>
             )}
@@ -442,6 +473,12 @@ export function PharmaGate({
           {pharmaStateMeta(selected).tone === "warn" && (
             <div className="auth-gate-note auth-gate-note--warn" style={{ marginTop: 14 }} role="note">
               <TriangleAlert size={14} aria-hidden />
+              <span>{pharmaStateMeta(selected).tip}</span>
+            </div>
+          )}
+          {pharmaStateMeta(selected).tone === "muted" && (
+            <div className="auth-gate-note auth-gate-note--muted" style={{ marginTop: 14 }} role="note">
+              <Archive size={14} aria-hidden />
               <span>{pharmaStateMeta(selected).tip}</span>
             </div>
           )}

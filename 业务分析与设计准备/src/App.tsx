@@ -8,6 +8,7 @@ import {
   Megaphone,
   Search,
   Archive,
+  TriangleAlert,
   ChevronLeft,
   Presentation,
   type LucideIcon,
@@ -82,7 +83,7 @@ import { PharmaGate } from "./auth/PharmaGate"
 import { LoginBackdrop } from "./auth/LoginBackdrop"
 // import { EnterpriseSwitchGate } from "./auth/EnterpriseSwitchGate" // 2026-09-18 切换企业入口已砍，组件沉睡可回滚
 import { currentPharmaOf, principalWorkspaceName, type AuthPrincipal, type AuthSession, type ServingPharma, type TenantPrincipal } from "./auth/authTypes"
-import { useCooperationRevision } from "./hooks/useServingBizScope"
+import { useCooperationRevision, useServingScope } from "./hooks/useServingBizScope"
 import { usePharmaRegionScope } from "./hooks/usePharmaRegionScope"
 import type { MenuItem, NavFocus, NavigateFn, PageId } from "./types"
 
@@ -98,7 +99,7 @@ const pageLabels: Record<string, string> = {
   "task-dispatch": "任务执行",
   doctors: "医生主数据",
   varieties: "品种管理",
-  "variety-auth": "业务授权",
+  "variety-auth": "品种授权",
   "pharma-cooperation": "合作关系",
   "contract-management": "合同管理",
   "provider-partners": "合作药厂与业务授权",
@@ -869,6 +870,8 @@ function AppShell() {
   const [fullMobileDemoShown, setFullMobileDemoShown] = useState(false)
   const fullMobileDemoCloseTimer = useRef<number | null>(null)
 
+  // 合作状态实时订阅（用于顶栏下方常驻「已暂停 / 已终止」提示横幅，药厂侧变更即时生效）
+  const servingScope = useServingScope()
   // Toast 容器已上移到 Root（SessionToastContext），AppShell 不再自带
   const [switchingAccount, setSwitchingAccount] = useState<string | null>(null)
   // 切换服务药厂（免重新认证）：浮层选药厂 → 网关换发会话 → 业务树重建、数据重置
@@ -1044,7 +1047,7 @@ function AppShell() {
       case "variety-auth":
         return <BusinessAuthorization addToast={addToast} focusProviderTenantId={navFocus?.businessAuthProviderTenantId} />
       case "pharma-cooperation":
-        return <PharmaCooperation addToast={addToast} />
+        return <PharmaCooperation addToast={addToast} navigate={navigate} />
       case "contract-management":
         return (
           <ContractManagement addToast={addToast} navigate={navigate} navFocus={navFocus} />
@@ -1770,6 +1773,48 @@ function AppShell() {
             onChanged={(message) => addToast({ type: "success", title: "密码已修改", description: message })}
           />
         )}
+
+        {/* 服务商合作状态常驻横幅：已暂停（黄色·仅收尾） / 已终止（灰色·只读归档），合作中不显示 */}
+        {!isBaiyeeAI &&
+          servingScope.isProviderSession &&
+          servingScope.scope &&
+          servingScope.cooperationStatus !== "active" && (
+            <div
+              role="status"
+              aria-live="polite"
+              style={{
+                display: "flex",
+                alignItems: "center",
+                gap: 8,
+                padding: viewport.isNarrow ? "8px 12px" : "9px 20px",
+                fontSize: 13,
+                lineHeight: 1.5,
+                flexShrink: 0,
+                ...(servingScope.cooperationStatus === "paused"
+                  ? {
+                      background: "#FFFBEB",
+                      borderBottom: "1px solid #FDE68A",
+                      color: "#92400E",
+                    }
+                  : {
+                      background: "#F1F5F9",
+                      borderBottom: "1px solid #CBD5E1",
+                      color: "#334155",
+                    }),
+              }}
+            >
+              {servingScope.cooperationStatus === "paused" ? (
+                <TriangleAlert size={15} style={{ flexShrink: 0, color: "#D97706" }} aria-hidden />
+              ) : (
+                <Archive size={15} style={{ flexShrink: 0, color: "#475569" }} aria-hidden />
+              )}
+              <span>
+                {servingScope.cooperationStatus === "paused"
+                  ? `当前服务药厂「${servingScope.scope.pharmaName}」合作已暂停${servingScope.cooperationReason ? `（${servingScope.cooperationReason}）` : ""}：禁止承接新任务与新增拜访，在途任务可正常推进收尾与结算，历史数据可正常查阅导出。`
+                  : `当前服务药厂「${servingScope.scope.pharmaName}」合作已终止${servingScope.cooperationReason ? `（${servingScope.cooperationReason}）` : ""}：当前为只读归档模式，仅支持查阅与导出历史业务数据，所有业务写操作已禁用。`}
+              </span>
+            </div>
+          )}
 
         {/* Page content */}
         <main

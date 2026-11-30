@@ -28,3 +28,11 @@
 - 先看 [重构文档索引](</Users/lee/本地/Obsidian Vault/重构/_文档分类索引.md#当前入口>) 的「当前入口」。核对组织架构现状和日常验收时，以用户指定的 [8443 原型](http://192.168.1.30:8443/) 和 [组织架构需求文档](</Users/lee/本地/Obsidian Vault/重构/对接文档/组织架构需求文档.md>) 为准。
 - 8443 的运行工程位于 `/Users/lee/Developer/CompanyProjects/贝医项目/重构/业务分析与设计准备/`。外盘同名工程、旧分支和旧预览仅供对应任务参考。
 - 先验证角色、入口和实际操作。源码字段和演示数据可解释现有实现；旧任务提示词、未采纳方案及工作组旧链路供追溯。只有本次任务明确包含某条改造时，才把它列入实施范围。
+
+## 自动化边界守卫（强制执行）
+
+- 本工程已启用机器级边界守卫（`boundary.config.json` + `scripts/boundary-guard.mjs`）：
+  - **冻结区文件已加系统级只读锁**，严禁自行解锁或绕过；
+  - **禁止修改 `boundary.config.json`、`boundary.snapshot.json`、`scripts/boundary-guard.mjs`**，禁止 AI 自行执行 `guard:unlock` 或 `guard:baseline`；
+  - **每次完成开发后，必须运行 `pnpm build`（会自动执行 `prebuild` 边界校验）通过后方可交付**；
+  - 仅在用户明确授权修改某个共享层文件时，才可在本次校验中使用 `GUARD_ALLOW=<文件路径> pnpm build` 临时放行，并在交付说明中如实列明改动原因。

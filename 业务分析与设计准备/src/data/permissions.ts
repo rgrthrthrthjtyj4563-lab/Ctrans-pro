@@ -1107,6 +1107,12 @@ export const PERM_ORGS: PermOrg[] = [
     type: "pharma",
   },
   {
+    id: "org-pharma-haichuan",
+    name: "海川医药",
+    type: "pharma",
+    status: "active",
+  },
+  {
     id: "org-dept-it",
     name: "信息技术部",
     type: "department",
@@ -1686,7 +1692,7 @@ export const seedAssignments: RoleAssignment[] = [
     scope: "SELF",
     scopeMode: "dynamic",
     extraOrgIds: ["org-group-east-1"],
-    pharmaTenantIds: ["org-pharma", "org-pharma-huakang", "org-pharma-kangning", "org-pharma-zekang"],
+    pharmaTenantIds: ["org-pharma", "org-pharma-huakang", "org-pharma-kangning", "org-pharma-haichuan", "org-pharma-zekang"],
     regionCodes: ["陕西省", "甘肃省"],
     projectNames: ["百益陕西推广项目", "华康甘肃试点项目"],
     effectiveFrom: "2026-06-01",

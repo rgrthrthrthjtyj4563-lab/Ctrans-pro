@@ -498,6 +498,14 @@ export function resolvePhoneIdentity(phone: string, tenantId: string): PhoneIden
 
 export type RelationshipStatus = "active" | "paused" | "terminated"
 
+/** 合作关系状态变更流水（保留暂停/恢复/终止全量历史，不再因恢复而覆盖丢失） */
+export interface RelationshipStatusLog {
+  action: "created" | "paused" | "resumed" | "terminated"
+  at: string
+  actor: string
+  reason?: string
+}
+
 /** 外部准入导入的可追溯信息（source=manual 时由导入流程写入；存量数据缺省 = 未记录） */
 export interface RelationshipImportMeta {
   importBatchId?: string
@@ -523,6 +531,12 @@ export interface ProviderPharmaRelationship {
   /** 只填适合对外展示的文案（生产为原因码→标准文案映射） */
   pausedReason?: string
   terminatedReason?: string
+  /** 最近一次状态变更时间（暂停/恢复/终止） */
+  lastChangedAt?: string
+  /** 最近一次状态变更说明 */
+  lastChangedReason?: string
+  /** 本周期的状态变更流水（倒序：最新在前） */
+  statusLogs?: RelationshipStatusLog[]
   lastUsedAt?: string
 }
 
@@ -533,7 +547,7 @@ export function relationshipSourceLabel(source?: "access" | "manual"): string {
 
 /** 业务授权（药厂 → 服务商：品种/项目/区域资格） */
 export type BusinessAuthKind = "variety" | "project" | "region"
-export type BusinessAuthStatus = "active" | "revoked" | "expired"
+export type BusinessAuthStatus = "active" | "pending" | "revoked" | "expired"
 
 export interface BusinessAuthorization {
   id: string
@@ -557,10 +571,12 @@ export interface BusinessAuthorization {
   reason?: string
 }
 
-/** 授权的运行时生效状态：撤销优先，其次按生效期判定到期 */
+/** 授权的运行时生效状态：撤销优先，其次按生效期判定已失效或未开始 */
 export function businessAuthRuntimeStatus(auth: BusinessAuthorization): BusinessAuthStatus {
   if (auth.status === "revoked") return "revoked"
-  if (auth.effectiveTo && auth.effectiveTo < todayIso()) return "expired"
+  const today = todayIso()
+  if (auth.effectiveTo && auth.effectiveTo < today) return "expired"
+  if (auth.effectiveFrom && auth.effectiveFrom > today) return "pending"
   return "active"
 }
 
@@ -581,8 +597,8 @@ export interface CooperationCooperationAudit {
 }
 
 interface CooperationState {
-  /** v2：2026-10-16 东方恒业品种授权扩到 20 个（任务创建多选规模演示），旧存储自动重播种子 */
-  version: 2
+  /** v3：2026-11-27 合作关系三态口径改造 + 补齐康宁（暂停）与海川（终止）种子数据，旧存储自动重播种子 */
+  version: 3
   relationships: ProviderPharmaRelationship[]
   authorizations: BusinessAuthorization[]
   filings: FilingRecord[]
@@ -592,13 +608,44 @@ const STORAGE_KEY = "baiyee-cooperation-v1"
 
 function buildSeedState(): CooperationState {
   return {
-    version: 2,
+    version: 3,
     relationships: [
-      // 东方恒业（org-provider-east）与四家药厂
+      // 东方恒业（org-provider-east）与五家药厂
       { id: "rel-baiyi-east", pharmaTenantId: "org-pharma", providerTenantId: "org-provider-east", effectiveFrom: "2026-05-01", status: "active", lastUsedAt: "2026-09-10 18:32" },
       { id: "rel-huakang-east", pharmaTenantId: "org-pharma-huakang", providerTenantId: "org-provider-east", effectiveFrom: "2026-06-10", status: "active", lastUsedAt: "2026-09-08 17:20" },
-      // 康宁：合作暂停演示（药厂侧暂停 → 全员即时不可进入，员工授权无法绕过）
-      { id: "rel-kangning-east", pharmaTenantId: "org-pharma-kangning", providerTenantId: "org-provider-east", effectiveFrom: "2026-07-01", status: "paused", pausedAt: "2026-08-31", pausedReason: "合作已暂停，待续签后恢复" },
+      // 康宁：合作暂停演示（禁新增、放收尾：允许进入完成在途任务收尾与结算，禁止承接新任务）
+      {
+        id: "rel-kangning-east",
+        pharmaTenantId: "org-pharma-kangning",
+        providerTenantId: "org-provider-east",
+        effectiveFrom: "2026-07-01",
+        status: "paused",
+        pausedAt: "2026-08-31",
+        pausedReason: "合作协议续签中，暂停新业务，在途任务可正常收尾结算",
+        lastChangedAt: "2026-08-31 14:20",
+        lastChangedReason: "合作协议续签中，暂停新业务，在途任务可正常收尾结算",
+        lastUsedAt: "2026-08-30 17:10",
+        statusLogs: [
+          { action: "paused", at: "2026-08-31 14:20", actor: "康宁-高翔", reason: "合作协议续签中，暂停新业务，在途任务可正常收尾结算" },
+        ],
+      },
+      // 海川：合作终止演示（只读归档：联动撤销业务授权，允许进入只读查阅与导出历史数据）
+      {
+        id: "rel-haichuan-east",
+        pharmaTenantId: "org-pharma-haichuan",
+        providerTenantId: "org-provider-east",
+        effectiveFrom: "2026-01-15",
+        status: "terminated",
+        source: "access",
+        terminatedAt: "2026-08-20",
+        terminatedReason: "年度推广协议到期终止，历史数据保留只读归档",
+        lastChangedAt: "2026-08-20 15:00",
+        lastChangedReason: "年度推广协议到期终止，历史数据保留只读归档",
+        lastUsedAt: "2026-08-18 16:45",
+        statusLogs: [
+          { action: "terminated", at: "2026-08-20 15:00", actor: "海川-周明", reason: "年度推广协议到期终止，历史数据保留只读归档" },
+        ],
+      },
       // 泽康：业务授权已撤销演示（合作生效，但品种资格被药厂收回）
       { id: "rel-zekang-east", pharmaTenantId: "org-pharma-zekang", providerTenantId: "org-provider-east", effectiveFrom: "2026-07-20", status: "active" },
       // 智联科技与百益：外部准入演示行（2026-10-20 服务商管理整合——种子按外部已准入
@@ -639,7 +686,21 @@ function buildSeedState(): CooperationState {
       { id: "ba-03", relationshipId: "rel-baiyi-east", kind: "project", items: ["百益陕西推广项目"], status: "active", grantedBy: "李航", grantedAt: "2026-05-06 10:04" },
       { id: "ba-04", relationshipId: "rel-huakang-east", kind: "variety", items: ["奥美拉唑肠溶胶囊"], lineRegions: ["陕西省", "甘肃省"], status: "active", grantedBy: "华康-王岚", grantedAt: "2026-06-15 09:30" },
       { id: "ba-05", relationshipId: "rel-huakang-east", kind: "region", items: ["陕西省", "甘肃省"], status: "active", grantedBy: "华康-王岚", grantedAt: "2026-06-15 09:32" },
-      { id: "ba-06", relationshipId: "rel-kangning-east", kind: "variety", items: ["氨氯地平片"], status: "active", grantedBy: "康宁-高翔", grantedAt: "2026-07-05 14:00" },
+      { id: "ba-06", relationshipId: "rel-kangning-east", kind: "variety", items: ["氨氯地平片"], lineRegions: ["陕西省"], status: "active", grantedBy: "康宁-高翔", grantedAt: "2026-07-05 14:00" },
+      // 海川：合作终止联动撤销的历史品种授权（终止只读归档态用于还原历史品种与区域范围）
+      {
+        id: "ba-haichuan-01",
+        relationshipId: "rel-haichuan-east",
+        kind: "variety",
+        items: ["瑞舒伐他汀钙片"],
+        lineRegions: ["陕西省"],
+        status: "revoked",
+        grantedBy: "海川-周明",
+        grantedAt: "2026-01-20 09:30",
+        revokedAt: "2026-08-20 15:00",
+        revokedBy: "海川-周明",
+        reason: "合作终止联动：年度推广协议到期终止",
+      },
       // 泽康：品种授权已被药厂撤销 → 员工即使被授予该药厂也不可进入
       { id: "ba-07", relationshipId: "rel-zekang-east", kind: "variety", items: ["酒石酸美托洛尔片"], status: "revoked", grantedBy: "泽康-秦峰", grantedAt: "2026-07-25 10:10", revokedAt: "2026-09-10 16:40", revokedBy: "泽康-秦峰", reason: "合作范围调整，品种推广资格收回" },
       // 百益 × 智联（对齐旧 AUTH-001/009/010：阿托伐他汀 4 区域 / 二甲双胍 陕苏 / 辛伐他汀 陕）
@@ -687,7 +748,7 @@ function loadState(): CooperationState {
     const raw = window.localStorage.getItem(STORAGE_KEY)
     if (!raw) return buildSeedState()
     const parsed = JSON.parse(raw) as CooperationState
-    if (parsed?.version !== 2 || !Array.isArray(parsed.relationships)) return buildSeedState()
+    if (parsed?.version !== 3 || !Array.isArray(parsed.relationships)) return buildSeedState()
     return parsed
   } catch {
     return buildSeedState()
@@ -743,8 +804,42 @@ export function relationshipsOfProvider(providerTenantId: string): ProviderPharm
   return state.relationships.filter((r) => r.providerTenantId === providerTenantId)
 }
 
+/**
+ * 服务商侧按药厂聚合的最新合作关系列表（一家药厂一行，展示当前最新合作周期；
+ * 与 latestRelationshipsOfPharma 对称，历史终止周期通过 relationshipHistoryBetween 在详情中查阅）。
+ */
+export function latestRelationshipsOfProvider(providerTenantId: string): ProviderPharmaRelationship[] {
+  const byPharma = new Map<string, ProviderPharmaRelationship>()
+  for (const r of state.relationships) {
+    if (r.providerTenantId !== providerTenantId) continue
+    byPharma.set(r.pharmaTenantId, r)
+  }
+  return [...byPharma.values()]
+}
+
 export function relationshipsOfPharma(pharmaTenantId: string): ProviderPharmaRelationship[] {
   return state.relationships.filter((r) => r.pharmaTenantId === pharmaTenantId)
+}
+
+/**
+ * 药厂侧按服务商聚合的最新合作关系列表（一家服务商一行，展示当前最新合作周期；
+ * 历史终止周期通过 relationshipHistoryBetween 在详情中查阅，不平铺污染主台账）。
+ */
+export function latestRelationshipsOfPharma(pharmaTenantId: string): ProviderPharmaRelationship[] {
+  const byProvider = new Map<string, ProviderPharmaRelationship>()
+  for (const r of state.relationships) {
+    if (r.pharmaTenantId !== pharmaTenantId) continue
+    byProvider.set(r.providerTenantId, r)
+  }
+  return [...byProvider.values()]
+}
+
+/** 某对药厂 × 服务商的全部合作周期记录（倒序：当前最新周期在前，历史终止周期在后） */
+export function relationshipHistoryBetween(pharmaTenantId: string, providerTenantId: string): ProviderPharmaRelationship[] {
+  return state.relationships
+    .filter((r) => r.pharmaTenantId === pharmaTenantId && r.providerTenantId === providerTenantId)
+    .slice()
+    .reverse()
 }
 
 export function relationshipBetween(pharmaTenantId: string, providerTenantId: string): ProviderPharmaRelationship | undefined {
@@ -757,9 +852,11 @@ export function authorizationsOfRelationship(relationshipId: string): BusinessAu
   return state.authorizations.filter((a) => a.relationshipId === relationshipId)
 }
 
-/** 关系上某类业务资格是否存在有效授权（kind=variety 为进入药厂业务的前置） */
+/** 关系上某类业务资格是否存在有效授权（按运行时状态判定，排除已撤销/已失效/未开始） */
 export function hasActiveAuthorization(relationshipId: string, kind: BusinessAuthKind): BusinessAuthorization | undefined {
-  return state.authorizations.find((a) => a.relationshipId === relationshipId && a.kind === kind && a.status === "active")
+  return state.authorizations.find(
+    (a) => a.relationshipId === relationshipId && a.kind === kind && businessAuthRuntimeStatus(a) === "active",
+  )
 }
 
 export function activeAuthSummaryOfRelationship(relationshipId: string): { varieties: string[]; projects: string[]; regions: string[] } {
@@ -793,7 +890,7 @@ export function businessAuthKindLabel(kind: BusinessAuthKind): string {
 }
 
 export function businessAuthStatusLabel(status: BusinessAuthStatus): string {
-  return { active: "生效", revoked: "已撤销", expired: "已失效" }[status]
+  return { active: "生效", pending: "未开始", revoked: "已撤销", expired: "已失效" }[status]
 }
 
 // ─── 派生：员工可进入的药厂（登录门页与工作台唯一数据源） ─────────────────────
@@ -850,7 +947,11 @@ export function grantedPharmasForUser(
     }
   }
   if (isProviderAdminScope) {
-    for (const id of grantablePharmasForProvider(providerTenantId)) pharmaIds.add(id)
+    // 服务商管理员（PROVIDER 档）：可见本服务商全部合作药厂（含暂停、终止，保障收尾与历史只读查阅）；
+    // 可新授给员工的药厂上限仍由 grantablePharmasForProvider 单独严格收口为 active && hasActiveVariety。
+    for (const rel of latestRelationshipsOfProvider(providerTenantId)) {
+      pharmaIds.add(rel.pharmaTenantId)
+    }
   }
   return { pharmaTenantIds: [...pharmaIds], workGroupNames: groups }
 }
@@ -866,8 +967,10 @@ function filingWarning(userId: string, pharmaTenantId: string): WarningKind | un
 
 /**
  * 员工可访问药厂列表（门页卡片；不可进入的记录保留展示原因）：
- *   员工被授予 ∧ 合作生效 ∧ 业务授权有效 → 可进入
- *   合作暂停/终止、业务授权撤销 → 禁用卡（blockedKind）
+ *   员工被授予 ∧ 合作生效 ∧ 业务授权有效 → 可进入（服务中）
+ *   合作暂停 → 允许进入（已暂停 · 仅收尾，禁新增、放收尾）
+ *   合作终止 → 允许进入（已终止 · 只读归档，历史只读可查可导）
+ *   无合作关系、合作中但业务授权全部撤销 → 禁用卡（blockedKind）
  *   备案缺失/待审核 → 警告卡（warningKind，可进入但拦学术拜访）
  */
 export function visiblePharmasForUser(userId: string, providerTenantId: string): ServingPharma[] {
@@ -884,25 +987,34 @@ export function visiblePharmasForUser(userId: string, providerTenantId: string):
     const rel = relationshipBetween(pharmaTenantId, providerTenantId)
     const name = tenantNameOf(pharmaTenantId)
     const auths = rel ? activeAuthSummaryOfRelationship(rel.id) : null
-    const regions = auths && auths.regions.length > 0 ? auths.regions.join("、") : undefined
+    const histLines = rel ? historicalVarietyLinesOfPharma(providerTenantId, pharmaTenantId) : []
+    const derivedRegions = [...new Set(histLines.flatMap((l) => l.regions))]
+    const regionsList = auths && auths.regions.length > 0 ? auths.regions : derivedRegions
+    const regions = regionsList.length > 0 ? regionsList.join("、") : undefined
     const varieties = auths ? auths.varieties : []
     const workGroup = granted.workGroupNames[0]
     const base: ServingPharma = {
       id: pharmaTenantId,
       name,
-      status: rel ? (rel.status === "active" ? "active" : "paused") : "paused",
+      status: rel ? rel.status : "terminated",
       ...(workGroup ? { workGroup } : {}),
       ...(regions ? { regions } : {}),
       ...(rel?.lastUsedAt ? { lastUsedAt: rel.lastUsedAt } : {}),
-      ...(rel?.pausedAt ? { pausedAt: rel.pausedAt } : {}),
-      ...(rel?.pausedReason ? { pausedReason: rel.pausedReason } : {}),
+      ...(rel?.status === "paused" && rel.pausedAt ? { pausedAt: rel.pausedAt } : {}),
+      ...(rel?.status === "paused" && rel.pausedReason ? { pausedReason: rel.pausedReason } : {}),
+      ...(rel?.status === "terminated" && rel.terminatedAt ? { pausedAt: rel.terminatedAt } : {}),
+      ...(rel?.status === "terminated" && rel.terminatedReason ? { pausedReason: rel.terminatedReason } : {}),
     }
-    if (!rel || rel.status === "terminated") {
-      out.push({ ...base, blockedKind: "cooperation_terminated", pausedReason: rel?.terminatedReason ?? "本服务商与该药厂不存在生效合作关系" })
+    if (!rel) {
+      out.push({ ...base, blockedKind: "cooperation_terminated", pausedReason: "本服务商与该药厂不存在合作关系" })
       continue
     }
     if (rel.status === "paused") {
-      out.push({ ...base, blockedKind: "cooperation_paused" })
+      out.push({ ...base, status: "paused" })
+      continue
+    }
+    if (rel.status === "terminated") {
+      out.push({ ...base, status: "terminated" })
       continue
     }
     if (varieties.length === 0) {
@@ -962,14 +1074,27 @@ export function pauseRelationship(relationshipId: string, reason: string, actor:
   if (!rel) return { ok: false, error: "合作关系不存在", audits: [] }
   if (rel.status !== "active") return { ok: false, error: "仅生效中的合作可暂停", audits: [] }
   if (!reason.trim()) return { ok: false, error: "请填写暂停原因（对外展示文案）", audits: [] }
+  const stamp = nowStampLocal()
+  const trimmed = reason.trim()
+  const log: RelationshipStatusLog = { action: "paused", at: stamp, actor, reason: trimmed }
   commit({
     relationships: state.relationships.map((r) =>
-      r.id === relationshipId ? { ...r, status: "paused", pausedAt: todayIso(), pausedReason: reason.trim() } : r,
+      r.id === relationshipId
+        ? {
+            ...r,
+            status: "paused",
+            pausedAt: todayIso(),
+            pausedReason: trimmed,
+            lastChangedAt: stamp,
+            lastChangedReason: trimmed,
+            statusLogs: [log, ...(r.statusLogs ?? [])],
+          }
+        : r,
     ),
   })
   return {
     ok: true,
-    audits: [{ reasonCode: "COOPERATION_PAUSED", target: tenantNameOf(rel.providerTenantId), detail: `原因：${reason.trim()} · 该服务商全员即时不可进入本药厂业务；已进入会话在下一次请求时失效` }],
+    audits: [{ reasonCode: "COOPERATION_PAUSED", target: tenantNameOf(rel.providerTenantId), detail: `原因：${trimmed} · 该服务商全员即时不可进入本药厂业务；已进入会话在下一次请求时失效` }],
   }
 }
 
@@ -977,15 +1102,31 @@ export function resumeRelationship(relationshipId: string, reason: string, actor
   const rel = state.relationships.find((r) => r.id === relationshipId)
   if (!rel) return { ok: false, error: "合作关系不存在", audits: [] }
   if (rel.status !== "paused") return { ok: false, error: "仅已暂停合作可恢复", audits: [] }
+  if (!tenantLoginAllowed(rel.providerTenantId)) {
+    return { ok: false, error: "该服务商租户当前处于停用状态，暂无法恢复合作", audits: [] }
+  }
   if (!reason.trim()) return { ok: false, error: "请填写恢复原因", audits: [] }
+  const stamp = nowStampLocal()
+  const trimmed = reason.trim()
+  const log: RelationshipStatusLog = { action: "resumed", at: stamp, actor, reason: trimmed }
   commit({
     relationships: state.relationships.map((r) =>
-      r.id === relationshipId ? { ...r, status: "active", pausedAt: undefined, pausedReason: undefined } : r,
+      r.id === relationshipId
+        ? {
+            ...r,
+            status: "active",
+            pausedAt: undefined,
+            pausedReason: undefined,
+            lastChangedAt: stamp,
+            lastChangedReason: trimmed,
+            statusLogs: [log, ...(r.statusLogs ?? [])],
+          }
+        : r,
     ),
   })
   return {
     ok: true,
-    audits: [{ reasonCode: "COOPERATION_RESUMED", target: tenantNameOf(rel.providerTenantId), detail: `原因：${reason.trim()} · 恢复后按成员、员工授权与业务授权当前状态重新计算可进入范围` }],
+    audits: [{ reasonCode: "COOPERATION_RESUMED", target: tenantNameOf(rel.providerTenantId), detail: `原因：${trimmed} · 恢复后按成员、员工授权与业务授权当前状态重新计算可进入范围` }],
   }
 }
 
@@ -994,30 +1135,47 @@ export function terminateRelationship(relationshipId: string, reason: string, ac
   if (!rel) return { ok: false, error: "合作关系不存在", audits: [] }
   if (rel.status === "terminated") return { ok: false, error: "合作已终止", audits: [] }
   if (!reason.trim()) return { ok: false, error: "请填写终止原因", audits: [] }
+  const stamp = nowStampLocal()
+  const trimmed = reason.trim()
+  const log: RelationshipStatusLog = { action: "terminated", at: stamp, actor, reason: trimmed }
   commit({
     relationships: state.relationships.map((r) =>
-      r.id === relationshipId ? { ...r, status: "terminated", terminatedAt: todayIso(), terminatedReason: reason.trim(), pausedAt: undefined, pausedReason: undefined } : r,
+      r.id === relationshipId
+        ? {
+            ...r,
+            status: "terminated",
+            terminatedAt: todayIso(),
+            terminatedReason: trimmed,
+            pausedAt: undefined,
+            pausedReason: undefined,
+            lastChangedAt: stamp,
+            lastChangedReason: trimmed,
+            statusLogs: [log, ...(r.statusLogs ?? [])],
+          }
+        : r,
     ),
-    // 终止：该关系下全部业务授权同步失效
-    authorizations: state.authorizations.map((a) =>
-      a.relationshipId === relationshipId && a.status === "active"
-        ? { ...a, status: "revoked" as BusinessAuthStatus, revokedAt: nowStampLocal(), revokedBy: actor, reason: `合作终止联动：${reason.trim()}` }
-        : a,
-    ),
+    // 终止：该关系下全部有效及未开始业务授权同步撤销
+    authorizations: state.authorizations.map((a) => {
+      if (a.relationshipId !== relationshipId) return a
+      const rt = businessAuthRuntimeStatus(a)
+      if (rt !== "active" && rt !== "pending") return a
+      return { ...a, status: "revoked" as BusinessAuthStatus, revokedAt: stamp, revokedBy: actor, reason: `合作终止联动：${trimmed}` }
+    }),
   })
   return {
     ok: true,
-    audits: [{ reasonCode: "COOPERATION_TERMINATED", target: tenantNameOf(rel.providerTenantId), detail: `原因：${reason.trim()} · 该关系下业务授权全部撤销；员工授权记录保留供审计` }],
+    audits: [{ reasonCode: "COOPERATION_TERMINATED", target: tenantNameOf(rel.providerTenantId), detail: `原因：${trimmed} · 该关系下业务授权全部撤销；员工授权记录保留供审计` }],
   }
 }
 
 export function revokeBusinessAuth(authId: string, reason: string, actor: string): CoopOpResult {
   const auth = state.authorizations.find((a) => a.id === authId)
   if (!auth) return { ok: false, error: "授权不存在", audits: [] }
-  if (businessAuthRuntimeStatus(auth) !== "active") return { ok: false, error: "仅有效授权可撤销", audits: [] }
+  const runtime = businessAuthRuntimeStatus(auth)
+  if (runtime !== "active" && runtime !== "pending") return { ok: false, error: "仅生效中或未开始的授权可撤销", audits: [] }
   const rel = state.relationships.find((r) => r.id === auth.relationshipId)
-  if (rel && rel.status !== "active") {
-    return { ok: false, error: "合作关系未生效，不能撤销业务授权；终止合作将自动撤销全部授权", audits: [] }
+  if (rel && rel.status === "terminated") {
+    return { ok: false, error: "合作关系已终止，该周期下授权已全部失效，无需重复撤销", audits: [] }
   }
   if (!reason.trim()) return { ok: false, error: "请填写撤销原因", audits: [] }
   commit({
@@ -1028,6 +1186,56 @@ export function revokeBusinessAuth(authId: string, reason: string, actor: string
   return {
     ok: true,
     audits: [{ reasonCode: "BUSINESS_AUTH_REVOKED", target: `${businessAuthKindLabel(auth.kind)}：${auth.items.join("、")}`, detail: `原因：${reason.trim()} · 服务商全员对应业务即时不可操作` }],
+  }
+}
+
+export interface UpdateBusinessAuthInput {
+  items: string[]
+  /** 新的授权区域（至少一个） */
+  lineRegions: string[]
+  actor: string
+}
+
+/**
+ * 调整品种授权（药厂侧「品种授权 · 编辑」）：在原记录上改品种与区域，编号 / 授权人 / 授权时间不变。
+ * - 仅生效中或未开始的品种授权可调整（已撤销 / 已失效只读）；
+ * - 合作已终止：该周期下授权已全部失效，不可调整；
+ * - 合作已暂停（禁新增、放收尾）：只允许缩减（新集合须为原集合的子集），不允许新增品种或区域。
+ */
+export function updateBusinessAuth(authId: string, input: UpdateBusinessAuthInput): CoopOpResult {
+  const auth = state.authorizations.find((a) => a.id === authId)
+  if (!auth) return { ok: false, error: "授权不存在", audits: [] }
+  if (auth.kind !== "variety") return { ok: false, error: "仅品种授权可调整", audits: [] }
+  const runtime = businessAuthRuntimeStatus(auth)
+  if (runtime !== "active" && runtime !== "pending") return { ok: false, error: "仅生效中或未开始的授权可调整", audits: [] }
+  const rel = state.relationships.find((r) => r.id === auth.relationshipId)
+  if (rel && rel.status === "terminated") {
+    return { ok: false, error: "合作关系已终止，该周期下授权已全部失效，不可调整", audits: [] }
+  }
+  if (input.items.length === 0) return { ok: false, error: "请至少选择一个授权品种", audits: [] }
+  if (input.lineRegions.length === 0) return { ok: false, error: "请至少选择一个授权区域", audits: [] }
+  if (rel && rel.status === "paused") {
+    // 原区域缺省时按关系区域授权回退（与授权展示、下游范围口径一致）
+    const prevRegions = auth.lineRegions && auth.lineRegions.length > 0 ? auth.lineRegions : activeAuthSummaryOfRelationship(rel.id).regions
+    const isSubset = (next: string[], prev: string[]) => next.every((x) => prev.includes(x))
+    if (!isSubset(input.items, auth.items) || !isSubset(input.lineRegions, prevRegions)) {
+      return { ok: false, error: "合作已暂停：只能缩减授权范围，不能新增品种或区域", audits: [] }
+    }
+  }
+  const items = [...new Set(input.items)]
+  const lineRegions = [...new Set(input.lineRegions)]
+  commit({
+    authorizations: state.authorizations.map((a) => (a.id === authId ? { ...a, items, lineRegions } : a)),
+  })
+  return {
+    ok: true,
+    audits: [
+      {
+        reasonCode: "BUSINESS_AUTH_UPDATED",
+        target: `品种：${items.join("、")}`,
+        detail: `调整 ${rel ? tenantNameOf(rel.providerTenantId) : ""} 的品种授权 · 品种 ${auth.items.length} → ${items.length} 个 · 区域：${lineRegions.join("、")}`,
+      },
+    ],
   }
 }
 
@@ -1296,7 +1504,7 @@ export interface GrantedVarietyLine {
   regions: string[]
 }
 
-/** 某药厂当前有效授权给服务商的品种行（合作暂停/终止或授权撤销的实时排除） */
+/** 某药厂当前有效授权给服务商的品种行（合作暂停/终止或授权撤销的实时排除；供可新授校验与配置页使用） */
 export function authorizedVarietyLinesOfPharma(
   providerTenantId: string,
   pharmaTenantId: string,
@@ -1309,6 +1517,48 @@ export function authorizedVarietyLinesOfPharma(
     if (auth.kind !== "variety" || businessAuthRuntimeStatus(auth) !== "active") continue
     const regions = auth.lineRegions && auth.lineRegions.length > 0 ? auth.lineRegions : relRegions
     for (const varietyName of auth.items) out.push({ varietyName, regions })
+  }
+  return out
+}
+
+/**
+ * 某药厂在服务商会话中可查阅的品种行（支持三态口径：合作中 / 已暂停收尾 / 已终止只读归档）：
+ * - active：仅取有效（active）的品种授权行；
+ * - paused：优先取有效品种授权行，若暂停期已全部撤销则回退取该关系下全部历史品种授权行；
+ * - terminated：取该药厂全部合作周期下所有品种授权行（含 revoked / expired），确保历史数据可查可导不白屏。
+ */
+export function historicalVarietyLinesOfPharma(
+  providerTenantId: string,
+  pharmaTenantId: string,
+): GrantedVarietyLine[] {
+  const rel = relationshipBetween(pharmaTenantId, providerTenantId)
+  if (!rel) return []
+  if (rel.status === "active") {
+    return authorizedVarietyLinesOfPharma(providerTenantId, pharmaTenantId)
+  }
+  const collectFromRel = (r: ProviderPharmaRelationship, onlyActive: boolean): GrantedVarietyLine[] => {
+    const auths = authorizationsOfRelationship(r.id)
+    const relRegions = auths
+      .filter((a) => a.kind === "region" && (!onlyActive || businessAuthRuntimeStatus(a) === "active"))
+      .flatMap((a) => a.items)
+    const out: GrantedVarietyLine[] = []
+    for (const auth of auths) {
+      if (auth.kind !== "variety") continue
+      if (onlyActive && businessAuthRuntimeStatus(auth) !== "active") continue
+      const regions = auth.lineRegions && auth.lineRegions.length > 0 ? auth.lineRegions : relRegions
+      for (const varietyName of auth.items) out.push({ varietyName, regions })
+    }
+    return out
+  }
+  if (rel.status === "paused") {
+    const activeLines = collectFromRel(rel, true)
+    return activeLines.length > 0 ? activeLines : collectFromRel(rel, false)
+  }
+  // terminated：汇总该药厂全部历史合作周期的品种授权行
+  const history = relationshipHistoryBetween(pharmaTenantId, providerTenantId)
+  const out: GrantedVarietyLine[] = []
+  for (const r of history) {
+    out.push(...collectFromRel(r, false))
   }
   return out
 }
@@ -1382,7 +1632,7 @@ export function servingBizScopeOfAssignment(
     const scopes = resolveEffectiveBizScopes(assignment, ctx?.membership, allOrgs()) ?? []
     const scope = scopes.find((s) => s.pharmaTenantId === pharmaTenantId)
     if (!scope) return null
-    const lines = authorizedVarietyLinesOfPharma(assignment.tenantId, pharmaTenantId)
+    const lines = historicalVarietyLinesOfPharma(assignment.tenantId, pharmaTenantId)
     if (lines.length === 0) return null
     const varietyLimit = scope.varietyNames.length > 0 ? scope.varietyNames : undefined
     let scoped = varietyLimit ? lines.filter((l) => varietyLimit.includes(l.varietyName)) : lines
@@ -1403,7 +1653,7 @@ export function servingBizScopeOfAssignment(
     if (!assignment.pharmaTenantIds || assignment.pharmaTenantIds.length === 0) return null
     if (!assignment.pharmaTenantIds.includes(pharmaTenantId)) return null
   }
-  const lines = authorizedVarietyLinesOfPharma(assignment.tenantId, pharmaTenantId)
+  const lines = historicalVarietyLinesOfPharma(assignment.tenantId, pharmaTenantId)
   if (lines.length === 0) return null
   const limit = assignment.varietyNames && assignment.varietyNames.length > 0 ? assignment.varietyNames : undefined
   const scoped = limit ? lines.filter((l) => limit.includes(l.varietyName)) : lines
@@ -1422,12 +1672,16 @@ export interface ServingBizScope {
   varietyNames: string[]
   /** 品种授权派生区域（只读） */
   regions: string[]
+  /** 当前合作状态：active=合作中 / paused=已暂停（禁新增、放收尾） / terminated=已终止（纯只读归档） */
+  cooperationStatus: RelationshipStatus
+  /** 暂停或终止对外说明原因（顶部横幅展示用） */
+  cooperationReason?: string
 }
 
 /**
  * 服务商成员在当前会话服务药厂下的业务范围：
  * 当前服务商租户 → 当前成员 → 当前有效角色（effectiveAssignmentIds）→
- * 当前会话服务药厂 → 已授权品种 → 品种授权派生区域。
+ * 当前会话服务药厂 → 已授权（或暂停/终止历史）品种 → 品种授权派生区域。
  * 非服务商身份或未选药厂返回 null（页面不过滤）。
  */
 export function servingScopeOfPrincipal(
@@ -1435,6 +1689,8 @@ export function servingScopeOfPrincipal(
   assignments: RoleAssignment[],
 ): ServingBizScope | null {
   if (principal.tenantKind !== "provider" || !principal.currentPharmaTenantId) return null
+  const rel = relationshipBetween(principal.currentPharmaTenantId, principal.tenantId)
+  if (!rel) return null
   // 部门业务范围 / 调岗对已登录会话即时生效：成员身份与组织树实时读取
   const membership = membershipOfUserInTenant(principal.userId, principal.tenantId)
   const varieties = new Set<string>()
@@ -1453,6 +1709,13 @@ export function servingScopeOfPrincipal(
     pharmaName: principal.currentPharmaName ?? tenantNameOf(principal.currentPharmaTenantId),
     varietyNames: [...varieties],
     regions: [...regions],
+    cooperationStatus: rel.status,
+    cooperationReason:
+      rel.status === "paused"
+        ? rel.pausedReason
+        : rel.status === "terminated"
+          ? rel.terminatedReason
+          : undefined,
   }
 }
 

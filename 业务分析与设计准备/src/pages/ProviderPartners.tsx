@@ -23,7 +23,7 @@ import {
   authorizationsOfRelationship,
   businessAuthKindLabel,
   businessAuthStatusLabel,
-  relationshipsOfProvider,
+  latestRelationshipsOfProvider,
   subscribeCooperation,
   tenantNameOf,
   type ProviderPharmaRelationship,
@@ -74,7 +74,7 @@ export function ProviderPartners({ addToast }: Props) {
   useEffect(() => subscribeCooperation(() => bump(x => x + 1)), []);
   const rows = useMemo(() => {
     void coopRev;
-    return relationshipsOfProvider(providerTenantId);
+    return latestRelationshipsOfProvider(providerTenantId);
   }, [providerTenantId, coopRev]);
 
   const [detailRelId, setDetailRelId] = useState<string | null>(null);
@@ -117,7 +117,7 @@ export function ProviderPartners({ addToast }: Props) {
                       </td>
                       <td style={tdStyle}>
                         <StatusTag
-                          status={rel.status === 'active' ? '合作生效' : rel.status === 'paused' ? '合作暂停' : '合作终止'}
+                          status={rel.status === 'active' ? '合作中' : rel.status === 'paused' ? '已暂停' : '已终止'}
                           size="sm"
                         />
                       </td>
@@ -185,16 +185,21 @@ function PharmaAuthDetail({
           <div style={{ border: '1px solid var(--color-border)', borderRadius: 8, padding: 12, display: 'grid', gap: 6, fontSize: 'var(--fs-13)' }}>
             <div>
               <span style={{ color: '#9CA3AF' }}>合作状态 </span>
-              <StatusTag status={rel.status === 'active' ? '合作生效' : rel.status === 'paused' ? '合作暂停' : '合作终止'} size="sm" />
+              <StatusTag status={rel.status === 'active' ? '合作中' : rel.status === 'paused' ? '已暂停' : '已终止'} size="sm" />
             </div>
             <div><span style={{ color: '#9CA3AF' }}>合作生效日 </span>{rel.effectiveFrom}</div>
             <div><span style={{ color: '#9CA3AF' }}>关系来源 </span>{rel.source === 'manual' ? '药厂线下准入导入（资质审查线下完成）' : '服务商准入审核通过'}</div>
             {rel.pausedAt && <div><span style={{ color: '#9CA3AF' }}>暂停时间 </span>{rel.pausedAt}{rel.pausedReason ? ` · ${rel.pausedReason}` : ''}</div>}
             {rel.terminatedAt && <div><span style={{ color: '#9CA3AF' }}>终止时间 </span>{rel.terminatedAt}{rel.terminatedReason ? ` · ${rel.terminatedReason}` : ''}</div>}
             <div><span style={{ color: '#9CA3AF' }}>最近使用 </span>{rel.lastUsedAt ?? '—'}</div>
-            {rel.status !== 'active' && (
+            {rel.status === 'paused' && (
               <div style={{ color: '#C77A16', fontSize: 'var(--fs-12)' }}>
-                合作未生效期间：药厂不能授予新的业务授权，本服务商全员不可进入该药厂业务空间。
+                合作已暂停期间：不可承接新任务或新增拜访，药厂不可新增业务授权；在途任务可正常推进收尾与结算，历史数据可正常查阅导出。
+              </div>
+            )}
+            {rel.status === 'terminated' && (
+              <div style={{ color: '#475569', fontSize: 'var(--fs-12)' }}>
+                合作已终止：业务授权已全部撤销，禁止一切新增与收尾写操作；可正常进入该药厂查阅与导出历史业务数据（只读归档模式）。
               </div>
             )}
           </div>

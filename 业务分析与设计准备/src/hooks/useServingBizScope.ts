@@ -19,6 +19,7 @@ import {
   subscribeCooperation,
   subscribeTenantMemberships,
   varietyInScope,
+  type RelationshipStatus,
   type ServingBizScope,
 } from "../data/cooperationModel";
 import { usePermission } from "../context/PermissionContext";
@@ -68,6 +69,16 @@ export interface ServingScopeView {
   isProviderSession: boolean;
   /** 药厂会话（TENANT · pharma） */
   isPharmaSession: boolean;
+  /** 当前合作状态（非服务商会话默认 "active"） */
+  cooperationStatus: RelationshipStatus;
+  /** 合作暂停/终止原因 */
+  cooperationReason?: string;
+  /** 是否允许新增类业务（仅 active 为 true；非服务商会话恒为 true） */
+  canCreateNewBiz: boolean;
+  /** 是否允许在途收尾写操作（active 与 paused 为 true，terminated 为 false；非服务商会话恒为 true） */
+  canFinishInflight: boolean;
+  /** 是否为纯只读归档态（仅服务商会话且 terminated 为 true） */
+  isReadOnlyArchive: boolean;
   /** 服务商四要素匹配（provider + 当前药厂 + 品种 + 派生区域）；denied 时恒 false */
   matchesProviderRow: (row: ServingBizRow) => boolean;
   /** 药厂会话本厂匹配（行归属本药厂才可见；未标注归属的行不可见） */
@@ -87,6 +98,12 @@ export function useServingScope(): ServingScopeView {
     const isPharmaSession = tenant?.tenantKind === "pharma";
     const scope = isProviderSession ? servingScopeOfPrincipal(tenant, assignments) : null;
     const denied = isProviderSession && !scope;
+    const cooperationStatus: RelationshipStatus = scope?.cooperationStatus ?? "active";
+    const cooperationReason = scope?.cooperationReason;
+    const canCreateNewBiz = !isProviderSession || (Boolean(scope) && cooperationStatus === "active");
+    const canFinishInflight =
+      !isProviderSession || (Boolean(scope) && (cooperationStatus === "active" || cooperationStatus === "paused"));
+    const isReadOnlyArchive = isProviderSession && Boolean(scope) && cooperationStatus === "terminated";
 
     const matchesProviderRow = (row: ServingBizRow): boolean => {
       if (denied) return false;
@@ -112,6 +129,11 @@ export function useServingScope(): ServingScopeView {
       scope,
       isProviderSession,
       isPharmaSession,
+      cooperationStatus,
+      cooperationReason,
+      canCreateNewBiz,
+      canFinishInflight,
+      isReadOnlyArchive,
       matchesProviderRow,
       matchesPharmaRow,
     };

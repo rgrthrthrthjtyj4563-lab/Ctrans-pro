@@ -496,10 +496,16 @@ interface TaskDataContextValue {
     name: string,
   ) => MutationResult<Task>
   createVariety: (input: Omit<Variety, "id">) => MutationResult<Variety>
+  /** 批量建档：单次更新内依次取号并整体置顶，供「新建品种档案」清单一次性提交 */
+  createVarieties: (
+    inputs: Array<Omit<Variety, "id">>,
+  ) => MutationResult<Variety[]>
   updateVariety: (
     id: string,
     patch: Partial<Variety>,
   ) => MutationResult<Variety>
+  /** 删除品种档案：被任务 / 预算计划 / 业务授权 / 服务商品种授权引用的品种不可删 */
+  deleteVariety: (id: string) => MutationResult
   bindVarietyPriceBook: (
     varietyId: string,
     priceBookId: string,
@@ -2263,6 +2269,31 @@ export function TaskDataProvider({ children }: { children: ReactNode }) {
     [varieties],
   )
 
+  const createVarieties = useCallback(
+    (inputs: Array<Omit<Variety, "id">>): MutationResult<Variety[]> => {
+      if (!inputs.length) return { ok: false, error: "请至少选择一个待建档品种" }
+      for (const input of inputs) {
+        if (!input.genericName || !input.tradeName)
+          return { ok: false, error: "请填写通用名和商品名" }
+      }
+      // 批次内依次取号：每条都基于「现有 + 本批已生成」的 ID 计算，避免连续建档撞号
+      const ids = varieties.map((v) => v.id)
+      const rows = inputs.map((input): Variety => {
+        const id = nextId("V", ids)
+        ids.push(id)
+        return {
+          ...input,
+          id,
+          holder: input.holder || DEMO_HOLDER,
+          activePriceBookId: input.activePriceBookId || "",
+        }
+      })
+      setVarieties((prev) => [...rows, ...prev])
+      return { ok: true, data: rows }
+    },
+    [varieties],
+  )
+
   const bindVarietyPriceBook = useCallback(
     (varietyId: string, priceBookId: string): MutationResult<Variety> => {
       const row = varieties.find((v) => v.id === varietyId)
@@ -2298,6 +2329,30 @@ export function TaskDataProvider({ children }: { children: ReactNode }) {
       return { ok: true, data: next }
     },
     [varieties],
+  )
+
+  const deleteVariety = useCallback(
+    (id: string): MutationResult => {
+      const row = varieties.find((v) => v.id === id)
+      if (!row) return { ok: false, error: "品种不存在" }
+      // 被业务单据引用的品种不可删，避免任务 / 预算 / 授权里出现悬空品种
+      const usedBy = [
+        tasks.some((t) => t.varieties.includes(row.tradeName)) ? "任务" : "",
+        budgetPlans.some((p) => p.varieties.includes(row.tradeName))
+          ? "预算计划"
+          : "",
+        auths.some((a) => a.varietyId === id) ? "业务授权" : "",
+        subAuths.some((a) => a.varietyId === id) ? "服务商品种授权" : "",
+      ].filter(Boolean)
+      if (usedBy.length)
+        return {
+          ok: false,
+          error: `该品种已被${usedBy.join("、")}引用，无法删除`,
+        }
+      setVarieties((prev) => prev.filter((v) => v.id !== id))
+      return { ok: true }
+    },
+    [varieties, tasks, budgetPlans, auths, subAuths],
   )
 
   const savePriceItems = useCallback(
@@ -2471,7 +2526,9 @@ export function TaskDataProvider({ children }: { children: ReactNode }) {
       rollbackConfirmSettlement,
       rollbackCompleteSettlement,
       createVariety,
+      createVarieties,
       updateVariety,
+      deleteVariety,
       bindVarietyPriceBook,
       savePriceItems,
       savePriceRatios,
@@ -2522,7 +2579,9 @@ export function TaskDataProvider({ children }: { children: ReactNode }) {
       rollbackConfirmSettlement,
       rollbackCompleteSettlement,
       createVariety,
+      createVarieties,
       updateVariety,
+      deleteVariety,
       bindVarietyPriceBook,
       savePriceItems,
       savePriceRatios,

@@ -155,11 +155,11 @@ export function PerformanceSpecialist({ addToast }: Props) {
   const [successFor, setSuccessFor] = useState<DirectPerfRecord | null>(null)
 
   // 统一过滤口径（P0-C）：当前服务商 + 当前服务药厂 + 已授权品种；范围失效默认拒绝
-  const { denied, scope, isProviderSession, isPharmaSession, matchesProviderRow, matchesPharmaRow } = useServingScope();
+  const { denied, scope, isProviderSession, isPharmaSession, isReadOnlyArchive, matchesProviderRow, matchesPharmaRow } = useServingScope();
   // 药厂会话按部门管理区域叠加过滤（D2③）；非药厂会话不过滤
   const regionScope = usePharmaRegionScope();
-  /** 直达写入需要 submit 能力；只读角色只可查看 */
-  const canSubmitDirect = can("performance-specialist", "submit") && isProviderSession
+  /** 直达写入需要 submit 能力且非合作终止只读归档态；只读角色或终止态只可查看 */
+  const canSubmitDirect = can("performance-specialist", "submit") && isProviderSession && !isReadOnlyArchive
   const operator = useMemo(() => {
     const tenant = principal.realm === "TENANT" ? (principal as TenantPrincipal) : null
     return { name: principal.name, org: tenant?.tenantName ?? "—" }
@@ -440,7 +440,13 @@ export function PerformanceSpecialist({ addToast }: Props) {
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 10, padding: "12px 20px", background: "#F9FAFB", borderTop: "1px solid var(--color-border)", color: "#667085", fontSize: 12.5 }}>
             <span>
               共 <b style={{ color: "var(--color-text-1)" }}>{directFiltered.length}</b> 条
-              {!canSubmitDirect && <span style={{ marginLeft: 14 }}>当前身份为只读：提交与退回需服务商管理员权限。</span>}
+              {!canSubmitDirect && (
+                <span style={{ marginLeft: 14 }}>
+                  {isReadOnlyArchive
+                    ? "合作已终止，当前为只读归档模式：可查看历史绩效明细，不可提交或退回评定。"
+                    : "当前身份为只读：提交与退回需服务商管理员权限。"}
+                </span>
+              )}
             </span>
             <DirectPager page={directPage} pageSize={PAGE_SIZE} total={directFiltered.length} onChange={setDirectPage} />
           </div>
@@ -555,7 +561,17 @@ export function PerformanceSpecialist({ addToast }: Props) {
                           </span>
                         ) : (
                           r.status === "未打绩效" && (
-                            <button style={linkBrand} onClick={() => setFormFor(r)}>
+                            <button
+                              style={{
+                                ...linkBrand,
+                                ...(isReadOnlyArchive ? { color: "#98A2B3", cursor: "not-allowed" } : {}),
+                              }}
+                              disabled={isReadOnlyArchive}
+                              title={isReadOnlyArchive ? "合作已终止，当前仅支持只读查阅" : undefined}
+                              onClick={() => {
+                                if (!isReadOnlyArchive) setFormFor(r)
+                              }}
+                            >
                               去打绩效
                             </button>
                           )
@@ -644,7 +660,7 @@ export function PerformanceSpecialist({ addToast }: Props) {
         onClose={() => setDetailFor(null)}
         onDownload={(r) => setStatementFor(r)}
         onRevoke={(r) => setRevokeFor(r)}
-        canRevoke={detailFor?.chain !== "三级直达"}
+        canRevoke={detailFor?.chain !== "三级直达" && !isReadOnlyArchive}
       />
       <StatementModal
         open={!!statementFor}

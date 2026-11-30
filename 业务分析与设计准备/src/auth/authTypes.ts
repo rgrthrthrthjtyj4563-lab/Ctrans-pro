@@ -134,8 +134,8 @@ export interface ServingPharma {
   /** 药厂租户 id（企业根） */
   id: string
   name: string
-  /** 纯合作语义：active = 合作生效；paused = 合作暂停/终止（不可进入） */
-  status: "active" | "paused"
+  /** 合作状态：active = 合作中；paused = 已暂停（禁新增、放收尾）；terminated = 已终止（只读归档） */
+  status: "active" | "paused" | "terminated"
   /**
    * 硬阻断原因：合作暂停/终止、业务授权撤销——不满足进入条件，
    * 但记录保留展示原因（与 warningKind 互斥语义，blockedKind 优先）。
@@ -168,11 +168,11 @@ export type WarningKind =
   | "filing_suspended"
 
 /**
- * 进入条件（派生判定，全链路统一口径）：合作生效且无硬阻断原因。
- * warningKind（备案类警告）不参与进入判定。
+ * 进入条件（派生判定，全链路统一口径）：无硬阻断原因即可进入
+ * （合作暂停允许进收尾、合作终止允许进只读归档；warningKind 备案类警告不参与进入判定）。
  */
 export function enterablePharma(p: ServingPharma): boolean {
-  return p.status === "active" && !p.blockedKind
+  return !p.blockedKind
 }
 
 /** 企业编码登记项（原型口径，生产由贝医系统管理员在租户管理生成；系统管理后台/药厂/服务商共用编号空间；一个企业只有一个主码） */

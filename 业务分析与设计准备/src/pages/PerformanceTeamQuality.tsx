@@ -127,11 +127,11 @@ export function PerformanceTeamQuality({ addToast }: Props) {
   const [successFor, setSuccessFor] = useState<DirectPerfRecord | null>(null)
 
   // 统一过滤口径（P0-C）：当前服务商 + 当前服务药厂 + 已授权品种；范围失效默认拒绝
-  const { denied, scope, isProviderSession, isPharmaSession, matchesProviderRow, matchesPharmaRow } = useServingScope();
+  const { denied, scope, isProviderSession, isPharmaSession, isReadOnlyArchive, matchesProviderRow, matchesPharmaRow } = useServingScope();
   // 药厂会话按部门管理区域叠加过滤（D2③）；非药厂会话不过滤
   const regionScope = usePharmaRegionScope();
-  /** 直达写入需要 submit 能力；只读角色只可查看 */
-  const canSubmitDirect = can("performance-team", "submit") && isProviderSession
+  /** 直达写入需要 submit 能力且非合作终止只读归档态；只读角色或终止态只可查看 */
+  const canSubmitDirect = can("performance-team", "submit") && isProviderSession && !isReadOnlyArchive
   /** 操作者取登录主体 */
   const operator = useMemo(() => {
     const tenant = principal.realm === "TENANT" ? (principal as TenantPrincipal) : null
@@ -374,7 +374,11 @@ export function PerformanceTeamQuality({ addToast }: Props) {
           </div>
         </div>
         {!canSubmitDirect && (
-          <p style={{ fontSize: 12.5, color: "#667085", marginTop: 10 }}>当前身份为只读：可查看名单、依据与历史记录，提交与退回需服务商管理员权限。</p>
+          <p style={{ fontSize: 12.5, color: "#667085", marginTop: 10 }}>
+            {isReadOnlyArchive
+              ? "合作已终止，当前为只读归档模式：可查看历史名单、依据与考核记录，不可提交或退回评定。"
+              : "当前身份为只读：可查看名单、依据与历史记录，提交与退回需服务商管理员权限。"}
+          </p>
         )}
       </div>
     </div>

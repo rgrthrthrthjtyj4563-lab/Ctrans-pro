@@ -1,0 +1,33 @@
+{
+  "description": "8443 演示原型工程边界守卫配置（与 AGENTS.md 保持同步）",
+  "frozen": [
+    "src/pages/TenantManagement.tsx",
+    "src/pages/TenantPackageManagement.tsx",
+    "src/pages/MenuManage.tsx",
+    "src/pages/AuditLog.tsx",
+    "src/pages/OrgStructure.tsx",
+    "src/pages/UserManage.tsx",
+    "src/pages/RoleManage.tsx",
+    "src/pages/RolePreview.tsx",
+    "src/auth/**",
+    "src/context/PermissionContext.tsx",
+    "src/data/permissions.ts",
+    "src/data/tenantRegistry.ts",
+    "src/data/tenantPackages.ts",
+    "src/context/MessageCenterContext.tsx",
+    "src/context/NotifyChannelContext.tsx"
+  ],
+  "guarded": [
+    "src/types.ts",
+    "src/data/mockData.ts",
+    "src/data/cooperationModel.ts",
+    "src/context/TaskDataContext.tsx",
+    "src/hooks/useServingBizScope.ts",
+    "src/App.tsx",
+    "src/index.css"
+  ],
+  "selfProtected": [
+    "boundary.config.json",
+    "scripts/boundary-guard.mjs"
+  ]
+}

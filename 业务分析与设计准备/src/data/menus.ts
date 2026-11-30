@@ -101,7 +101,7 @@ const SEED_MENU_ITEMS: MenuSeedItem[] = [
   item({ id: 'group-coop', name: '合作与授权', type: 'group', parentId: null, section: '', iconKey: 'handshake', sort: 4, workspace: 'pharma' }),
   item({ id: 'menu-vendor-access', name: '服务商准入', type: 'page', parentId: 'group-coop', pageId: 'vendor-access', sort: 1, workspace: 'pharma' }),
   item({ id: 'menu-pharma-cooperation', name: '合作关系', type: 'page', parentId: 'group-coop', pageId: 'pharma-cooperation', sort: 2, workspace: 'pharma' }),
-  item({ id: 'menu-variety-auth', name: '业务授权', type: 'page', parentId: 'group-coop', pageId: 'variety-auth', sort: 3, workspace: 'pharma' }),
+  item({ id: 'menu-variety-auth', name: '品种授权', type: 'page', parentId: 'group-coop', pageId: 'variety-auth', sort: 3, workspace: 'pharma' }),
   item({ id: 'menu-rep-filing', name: '服务人员备案', type: 'page', parentId: 'group-coop', pageId: 'rep-filing', sort: 4, workspace: 'pharma' }),
   item({ id: 'menu-contract-management', name: '合同管理', type: 'page', parentId: 'group-coop', pageId: 'contract-management', sort: 5, workspace: 'pharma' }),
 
