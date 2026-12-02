@@ -91,8 +91,10 @@ describe('品种目录：稳定标识与确认归属', () => {
   it('已确认归属的 10mg / 20mg 归为同一品种，只占一个稳定 ID，规格各自保留', () => {
     const lipitor = product('PD-ATORVA-LIPITOR');
     expect(lipitor.displayName).toBe('阿托伐他汀钙片（立普妥）');
-    expect(lipitor.specIds.sort()).toEqual(['DEMO-V-103', 'V-001']);
-    expect(lipitor.specs.map((s) => s.spec).sort()).toEqual(['10mg', '20mg']);
+    expect(lipitor.specIds.sort()).toEqual(['DEMO-V-103', 'DEMO-V-104', 'V-001']);
+    expect(lipitor.specs.map((s) => s.spec).sort()).toEqual(['10mg', '20mg', '20mg']);
+    // 20mg 的两种包装（档案原值 14片/盒、演示品规 28片/盒）同批准文号，归同一品种
+    expect(lipitor.specs.filter((s) => s.spec === '20mg').map((s) => s.package).sort()).toEqual(['7片/板×2板/盒', '7片/板×4板/盒']);
     // 两个品规都指向同一个品种
     expect(catalog.productOfSpec.get('V-001')!.id).toBe('PD-ATORVA-LIPITOR');
     expect(catalog.productOfSpec.get('DEMO-V-103')!.id).toBe('PD-ATORVA-LIPITOR');

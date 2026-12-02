@@ -29,11 +29,11 @@ export function defaultChainNodes(): ChainNode[] {
       level: 1,
       enabled: true,
       toggleable: false,
-      summary: "创建任务、确认服务商发包金额与结算单",
+      summary: "创建任务、确认服务提供方发包金额与结算单",
     },
     {
       id: "服务提供商",
-      label: "服务提供商",
+      label: "服务提供方",
       level: 2,
       enabled: true,
       toggleable: false,
@@ -335,7 +335,7 @@ export function recommendedBudget(params: {
   return {
     amount,
     configured: true,
-    detail: `按服务商 × 品种 × 地区 × 推广期覆盖月份汇总（${matched.length} 条预算行）`,
+    detail: `按服务提供方 × 品种 × 地区 × 推广期覆盖月份汇总（${matched.length} 条预算行）`,
   }
 }
 

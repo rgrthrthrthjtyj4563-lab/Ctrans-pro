@@ -73,8 +73,8 @@ function buildMenuZones(): MenuZone[] {
     ws === "pharma" ? "pharma" : ws === "provider" ? "provider" : "shared";
   const zones: Record<string, MenuZone> = {
     pharma: { key: "pharma", label: "药厂工作空间", hint: "仅药厂租户可见这部分功能", tops: [] },
-    provider: { key: "provider", label: "服务商工作空间", hint: "仅服务商租户可见这部分功能", tops: [] },
-    shared: { key: "shared", label: "企业通用（药厂 + 服务商）", hint: "两域租户共用", tops: [] },
+    provider: { key: "provider", label: "服务提供方工作空间", hint: "仅服务提供方租户可见这部分功能", tops: [] },
+    shared: { key: "shared", label: "企业通用（药厂 + 服务提供方）", hint: "两域租户共用", tops: [] },
   };
   const sorted = items.slice().sort((a, b) => a.sort - b.sort);
   for (const top of sorted.filter((m) => m.parentId === null)) {

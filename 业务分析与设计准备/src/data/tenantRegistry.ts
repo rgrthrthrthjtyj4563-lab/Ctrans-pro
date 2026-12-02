@@ -225,13 +225,13 @@ export const RETIRED_AUDIT_REASONS: ReadonlySet<string> = new Set([
 
 export const TENANT_TYPE_LABEL: Record<TenantType, string> = {
   pharma: "药厂",
-  provider: "服务提供商",
+  provider: "服务提供方",
 }
 
 /** 首位管理员默认授权角色：药厂→企业管理员；服务商→服务商管理员（共用机制、按类型区分） */
 const ADMIN_ROLE_BY_TYPE: Record<TenantType, { roleId: string; roleLabel: string }> = {
   pharma: { roleId: "role-pharma-admin", roleLabel: "企业管理员" },
-  provider: { roleId: "role-provider-admin", roleLabel: "服务商管理员" },
+  provider: { roleId: "role-provider-admin", roleLabel: "服务提供方管理员" },
 }
 
 // ─── 持久化（localStorage 全容错；生产由服务端数据库承载） ──────────────────
@@ -247,7 +247,7 @@ const LEGACY_STORAGE_KEYS = ["baiyee-tenant-registry-v4", "baiyee-tenant-registr
  * 必须定义在 `let state = loadState()` 之前：loadState 在模块初始化时即被调用，
  * 本常量若排在其后会处于暂时性死区，读取即抛错并被 loadState 的容错吞掉、静默退回种子。
  */
-const LATE_SEED_TENANT_IDS: readonly string[] = ["tenant-ruixing"]
+const LATE_SEED_TENANT_IDS: readonly string[] = ["tenant-ruixing", "tenant-hengda"]
 
 function buildSeedState(): TenantRegistryState {
   return {
@@ -256,6 +256,8 @@ function buildSeedState(): TenantRegistryState {
     //          ② 运行时租户覆盖两态可验证路径（正常/已暂停）
     // 正常（朗盛）· 首位管理员待首登激活的药厂（云杏）/服务商（泰合）· 已暂停（启辰）
     //          已建号但从未准入的服务商（瑞行，《准入管理》未准入登录场景的演示账号）
+    //          已提交准入材料、等待药厂审核的服务商（恒达，服务商演示四态之一「准入审核中」；
+    //          审核中任务见 VendorAccessContext 种子 VA-015，尚无合作关系）
     tenants: [
       // ── 演示登录租户：与登录页企业码（authProfiles.ENTERPRISE_CODES）同一编号空间，
       //    系统管理后台「租户管理」必须能查到全部演示登录用租户（登录与软件服务方共用本登记数据）
@@ -312,7 +314,7 @@ function buildSeedState(): TenantRegistryState {
           contactName: "陈伟",
           contactPhone: "13809120104",
           licenseAttachment: "东方恒业-营业执照.pdf（模拟附件）",
-          remark: "演示登录服务商（企业码 W6HK2T9V）",
+          remark: "演示登录服务提供方（企业码 W6HK2T9V）",
           bizOwner: "陈伟",
           complianceOwner: "韩磊",
         },
@@ -321,7 +323,7 @@ function buildSeedState(): TenantRegistryState {
           name: "陈伟",
           phone: "13809120104",
           department: "运营部",
-          roleLabel: "服务商管理员",
+          roleLabel: "服务提供方管理员",
           roleId: "role-provider-admin",
           memberStatus: "active",
           activatedAt: "2026-04-12 09:00",
@@ -347,7 +349,7 @@ function buildSeedState(): TenantRegistryState {
           contactName: "赵启明",
           contactPhone: "13809120130",
           licenseAttachment: "智联科技-营业执照.pdf（模拟附件）",
-          remark: "演示登录服务商（企业码 F3JN7QX4）；准入资料在服务商准入模块维护",
+          remark: "演示登录服务提供方（企业码 F3JN7QX4）；准入资料在服务提供方准入模块维护",
           bizOwner: "赵启明",
           complianceOwner: "钱薇",
         },
@@ -356,7 +358,7 @@ function buildSeedState(): TenantRegistryState {
           name: "赵启明",
           phone: "13809120130",
           department: "运营部",
-          roleLabel: "服务商管理员",
+          roleLabel: "服务提供方管理员",
           roleId: "role-provider-admin",
           memberStatus: "active",
           activatedAt: "2026-05-01 09:00",
@@ -455,7 +457,7 @@ function buildSeedState(): TenantRegistryState {
           contactName: "骆佳",
           contactPhone: "13809120119",
           licenseAttachment: "",
-          remark: "服务商首位管理员待首登激活演示路径",
+          remark: "服务提供方首位管理员待首登激活演示路径",
           bizOwner: "骆佳",
           complianceOwner: "丁一鸣",
         },
@@ -464,7 +466,7 @@ function buildSeedState(): TenantRegistryState {
           name: "骆佳",
           phone: "13809120119",
           department: "运营部",
-          roleLabel: "服务商管理员",
+          roleLabel: "服务提供方管理员",
           roleId: "role-provider-admin",
           memberStatus: "pending_activation",
         },
@@ -497,7 +499,7 @@ function buildSeedState(): TenantRegistryState {
           name: "郑亚楠",
           phone: "13809120117",
           department: "综合管理部",
-          roleLabel: "服务商管理员",
+          roleLabel: "服务提供方管理员",
           roleId: "role-provider-admin",
           memberStatus: "active",
           activatedAt: "2026-08-20 09:12",
@@ -534,7 +536,7 @@ function buildSeedState(): TenantRegistryState {
           name: "林晓芸",
           phone: "13809120118",
           department: "运营部",
-          roleLabel: "服务商管理员",
+          roleLabel: "服务提供方管理员",
           roleId: "role-provider-admin",
           memberStatus: "active",
           activatedAt: "2026-11-28 10:32",
@@ -544,6 +546,42 @@ function buildSeedState(): TenantRegistryState {
         createdAt: "2026-11-28 10:30",
         createdBy: "王敏",
       },
+      {
+        // 已提交准入材料、等待药厂审核的服务商：服务商演示四态之一「准入审核中」——
+        // 有在途准入任务（VA-015 审核中）、尚无合作关系；登录后工作台是准入引导页（准入进行中）
+        id: "tenant-hengda",
+        type: "provider",
+        legalName: "恒达推广服务有限公司",
+        shortName: "恒达推广",
+        uscc: "91330108MA7KQ2XT4B",
+        enterpriseOrgId: "org-rt-hengda",
+        primaryCode: "D2XV6RZL",
+        profile: {
+          legalName: "恒达推广服务有限公司",
+          shortName: "恒达推广",
+          uscc: "91330108MA7KQ2XT4B",
+          address: "浙江省杭州市滨江区江陵路 88 号",
+          contactName: "唐悦",
+          contactPhone: "13809120121",
+          licenseAttachment: "",
+          remark: "已向百益制药提交准入材料，等待药厂审核（服务提供方演示场景：准入审核中）",
+          bizOwner: "唐悦",
+        },
+        initialAdmin: {
+          userId: "u-rt-tangyue",
+          name: "唐悦",
+          phone: "13809120121",
+          department: "运营部",
+          roleLabel: "服务提供方管理员",
+          roleId: "role-provider-admin",
+          memberStatus: "active",
+          activatedAt: "2026-11-28 11:02",
+        },
+        status: "active",
+        statusChangedAt: "2026-11-28 11:00",
+        createdAt: "2026-11-28 11:00",
+        createdBy: "王敏",
+      },
     ],
     codes: [
       { code: "N4PJ2XKM", enterpriseId: "org-rt-langseng", createdAt: "2026-09-01 15:30", createdBy: "王敏" },
@@ -551,6 +589,7 @@ function buildSeedState(): TenantRegistryState {
       { code: "C5RJ8W2N", enterpriseId: "org-rt-taihe", createdAt: "2026-09-12 10:20", createdBy: "王敏" },
       { code: "H4TW9MXP", enterpriseId: "org-rt-qichen", createdAt: "2026-08-18 14:20", createdBy: "王敏" },
       { code: "T6KW4ZQP", enterpriseId: "org-rt-ruixing", createdAt: "2026-11-28 10:30", createdBy: "王敏" },
+      { code: "D2XV6RZL", enterpriseId: "org-rt-hengda", createdAt: "2026-11-28 11:00", createdBy: "王敏" },
     ],
     orgs: [
       { id: "org-rt-langseng", name: "朗盛生物制药有限公司", type: "pharma" },
@@ -558,6 +597,7 @@ function buildSeedState(): TenantRegistryState {
       { id: "org-rt-taihe", name: "泰合医学推广有限公司", type: "provider" },
       { id: "org-rt-qichen", name: "启辰推广服务有限公司", type: "provider" },
       { id: "org-rt-ruixing", name: "瑞行推广服务有限公司", type: "provider" },
+      { id: "org-rt-hengda", name: "恒达推广服务有限公司", type: "provider" },
     ],
     users: [
       {
@@ -617,6 +657,18 @@ function buildSeedState(): TenantRegistryState {
         accountStatus: "enabled",
         createdAt: "2026-11-28 10:30",
         lastLoginAt: "2026-11-28 10:32",
+      },
+      {
+        id: "u-rt-tangyue",
+        name: "唐悦",
+        account: "rt-tangyue",
+        phone: "13809120121",
+        email: "tangyue@hengdapromo.com",
+        orgId: "org-rt-hengda",
+        orgName: "恒达推广服务有限公司",
+        accountStatus: "enabled",
+        createdAt: "2026-11-28 11:00",
+        lastLoginAt: "2026-11-28 11:32",
       },
     ],
     assignments: [
@@ -687,6 +739,20 @@ function buildSeedState(): TenantRegistryState {
         effectiveFrom: "2026-11-28",
         grantedBy: "王敏",
         grantedAt: "2026-11-28 10:30",
+        status: "active",
+        reason: "租户创建 · 首位管理员预置授权",
+      },
+      {
+        id: "g-rt-06",
+        tenantId: "org-rt-hengda",
+        userId: "u-rt-tangyue",
+        roleId: "role-provider-admin",
+        scopeOrgId: "org-rt-hengda",
+        scopeOrgName: "恒达推广服务有限公司",
+        scope: "PROVIDER",
+        effectiveFrom: "2026-11-28",
+        grantedBy: "王敏",
+        grantedAt: "2026-11-28 11:00",
         status: "active",
         reason: "租户创建 · 首位管理员预置授权",
       },

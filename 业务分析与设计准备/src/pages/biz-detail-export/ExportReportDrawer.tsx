@@ -725,7 +725,7 @@ export function ExportReportDrawer({
                       onChange={changeProvider}
                     />
                     {providerDisabled && (
-                      <small className="bxr-field-hint">服务商会话按本企业及当前服务药厂导出</small>
+                      <small className="bxr-field-hint">服务提供方会话按本企业及当前服务药厂导出</small>
                     )}
                   </div>
                   <div className="bxr-field">

@@ -15,7 +15,7 @@ import type { PageId } from "../types"
 /** 引导主标题（欢迎卡、抽屉、顶栏胶囊共用） */
 export const STARTUP_GUIDE_TITLE = "合作启动步骤"
 /** 引导副标题（欢迎卡、抽屉共用） */
-export const STARTUP_GUIDE_SUBTITLE = "完成服务商准入、品种和价目的基础配置后，即可开展后续业务。合作合同可另行归档。"
+export const STARTUP_GUIDE_SUBTITLE = "完成服务提供方准入、品种和价目的基础配置后，即可开展后续业务。合作合同可另行归档。"
 
 /** 合作启动步骤配置（顺序即推荐路径） */
 export interface StartupGuideStep {
@@ -29,10 +29,10 @@ export interface StartupGuideStep {
 export const STARTUP_GUIDE_STEPS: StartupGuideStep[] = [
   {
     id: "vendor-admission",
-    title: "发起服务商准入",
-    description: "在「服务商准入」选择准入模板创建准入任务，并将一次性准入码线下告知服务商；发起后即视为完成本步。",
+    title: "发起服务提供方准入",
+    description: "在「服务提供方准入」选择准入模板创建准入任务，并将一次性准入码线下告知服务提供方；发起后即视为完成本步。",
     targetPage: "vendor-access",
-    targetLabel: "服务商准入",
+    targetLabel: "服务提供方准入",
   },
   {
     id: "contract-upload",

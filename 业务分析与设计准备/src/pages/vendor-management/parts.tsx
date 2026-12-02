@@ -22,7 +22,7 @@ export { mono };
 
 /** 外部导入声明文案（需求方案 §4.1 固定文案） */
 export const EXTERNAL_IMPORT_DECLARATION =
-  '本批次服务商均已由本厂完成准入审核，相关材料在本厂自有系统或线下渠道留存备查，审核责任由本厂承担。';
+  '本批次服务提供方均已由本厂完成准入审核，相关材料在本厂自有系统或线下渠道留存备查，审核责任由本厂承担。';
 
 /** 服务商租户 → 企业名（registry 组织树优先，内置映射兜底；再兜底返回 undefined 由任务 vendorName 顶上） */
 export function providerNameOf(providerTenantId: string): string | undefined {
@@ -31,12 +31,19 @@ export function providerNameOf(providerTenantId: string): string | undefined {
   return PROVIDER_USCC_OF_ORG[providerTenantId]?.name;
 }
 
+/** 2026-12-01 删除合作关系演示服务商的统一社会信用代码兜底 */
+const DEMO_DELETE_PROVIDER_USCC: Record<string, string> = {
+  'org-provider-mingyuan': '91330108MA2K8MY01X',
+  'org-provider-ankang': '91320106MA2L9AK02Y',
+  'org-provider-jiahe': '91440101MA5M7JH03Z',
+};
+
 /** 服务商租户 → 统一社会信用代码（registry 为权威，内置 org 映射兜底） */
 export function usccOfProvider(providerTenantId: string): string | undefined {
   const tenant = getTenantRegistrySnapshot().tenants.find(
     (t) => t.type === 'provider' && t.enterpriseOrgId === providerTenantId,
   );
-  return tenant?.uscc ?? PROVIDER_USCC_OF_ORG[providerTenantId]?.uscc;
+  return tenant?.uscc ?? PROVIDER_USCC_OF_ORG[providerTenantId]?.uscc ?? DEMO_DELETE_PROVIDER_USCC[providerTenantId];
 }
 
 export const modalInputStyle = {
@@ -148,8 +155,8 @@ export function ComposeTaskModal({
           </Button>
         </div>
         <div style={{ marginTop: 14, padding: '10px 14px', borderRadius: 8, background: '#F9FAFB', border: '1px solid var(--color-border)', fontSize: 'var(--fs-12)', color: 'var(--color-text-2)', lineHeight: 1.8 }}>
-          请通过<strong>线下渠道</strong>（电话/微信/邮件）将准入码告知意向服务商；服务商在「准入任务」输入码后，任务即绑定其主体并开始提交材料。
-          <br />系统不发送任何邀请、不提供服务商检索——把码给谁由贵司线下决定；该码只能使用一次。
+          请通过<strong>线下渠道</strong>（电话/微信/邮件）将准入码告知意向服务提供方；服务提供方在「服务提供方准入」输入码后，任务即绑定其主体并开始提交材料。
+          <br />系统不发送任何邀请、不提供服务提供方检索——把码给谁由贵司线下决定；该码只能使用一次。
         </div>
       </Modal>
     );
@@ -209,7 +216,7 @@ export function ComposeTaskModal({
         </div>
         {/* 绑定方式说明 */}
         <div style={{ marginTop: 12, padding: '10px 14px', borderRadius: 8, background: '#F9FAFB', border: '1px solid var(--color-border)', fontSize: 'var(--fs-12)', color: 'var(--color-text-2)', lineHeight: 1.8 }}>
-          <strong>绑定方式：</strong>创建后生成一次性准入码，请通过<strong>线下渠道</strong>（电话/微信/邮件）告知意向服务商；服务商在「准入任务」输入码完成绑定后开始提交材料。此步尚未创建任务，可返回重选模板。
+          <strong>绑定方式：</strong>创建后生成一次性准入码，请通过<strong>线下渠道</strong>（电话/微信/邮件）告知意向服务提供方；服务提供方在「服务提供方准入」输入码完成绑定后开始提交材料。此步尚未创建任务，可返回重选模板。
         </div>
       </Modal>
     );
@@ -275,7 +282,7 @@ export function ComposeTaskModal({
         )}
 
         <div style={{ padding: '10px 14px', borderRadius: 8, background: '#F9FAFB', border: '1px solid var(--color-border)', fontSize: 'var(--fs-12)', color: 'var(--color-text-2)', lineHeight: 1.8 }}>
-          创建后系统生成<strong>一次性准入码</strong>：不指定、不检索服务商，由贵司线下把码告知意向服务商；服务商输入码后任务即绑定其主体。
+          创建后系统生成<strong>一次性准入码</strong>：不指定、不检索服务提供方，由贵司线下把码告知意向服务提供方；服务提供方输入码后任务即绑定其主体。
         </div>
 
         {error && <div style={{ fontSize: 'var(--fs-12)', color: '#C73A3A' }}>{error}</div>}

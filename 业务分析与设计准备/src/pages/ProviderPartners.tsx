@@ -97,18 +97,21 @@ export function ProviderPartners({ addToast }: Props) {
     <div style={{ display: 'flex', flexDirection: 'column', height: '100%' }}>
       <PageHeader
         title="合作药厂与业务授权"
-        description={`「${providerName}」与各药厂的合作状态、授权品种与内部使用范围（只读）。合作生效、暂停、终止与品种授权的授予/撤销均由药厂控制。`}
+        description={`「${providerName}」与各药厂的合作状态、授权品种与内部使用范围（只读）。合作状态与品种授权均由药厂独立控制。`}
       />
       <div style={{ flex: 1, overflow: 'auto', padding: 16 }}>
         <div style={{ marginBottom: 12 }}>
           <InfoBanner>
             一家药厂一行，点击查看合作状态、授权品种（批准文号 / 适用科室 / MAH / 派生授权区域等）与内部使用范围。
-            员工可处理的药厂与品种，须在药厂授权范围内由「角色与数据范围 · 已授权成员」授予；授权被药厂撤销后对应业务全员即时不可操作。
+            药厂停止合作后不再发出新任务，已发出的任务按原流程继续确认、执行与结算。
           </InfoBanner>
         </div>
         <div style={{ background: '#fff', border: '1px solid var(--color-border)', borderRadius: 8, overflow: 'hidden' }}>
           {rows.length === 0 ? (
-            <EmptyState title="暂无合作药厂" description="通过「准入申请」被药厂审核通过后，合作关系会自动建立并进入本清单。" />
+            <EmptyState
+              title="暂无合作药厂"
+              description="通过输入准入码完成药厂准入审核，或联系药厂在「合作关系」中添加本企业的企业码直接建立合作后，合作药厂将自动显示在本清单中。"
+            />
           ) : (
             <table style={{ width: '100%', borderCollapse: 'collapse' }}>
               <thead>
@@ -130,15 +133,13 @@ export function ProviderPartners({ addToast }: Props) {
                       </td>
                       <td style={tdStyle}>
                         <StatusTag
-                          status={rel.status === 'active' ? '合作中' : rel.status === 'paused' ? '已暂停' : '已终止'}
+                          status={rel.status === 'active' ? '合作中' : '已停止'}
                           size="sm"
                         />
                       </td>
                       <td style={{ ...tdStyle, fontFamily: "'JetBrains Mono', monospace" }}>{rel.effectiveFrom}</td>
                       <td style={tdStyle}>
-                        {rel.status === 'terminated' ? (
-                          <span style={{ color: '#9CA3AF' }}>—</span>
-                        ) : sum.varieties.length === 0 ? (
+                        {sum.varieties.length === 0 ? (
                           <span style={{ color: '#C77A16' }}>无有效品种授权</span>
                         ) : (
                           <span style={{ color: '#248A5A' }}>{sum.varieties.map(names.of).join('、')}</span>
@@ -203,25 +204,19 @@ function PharmaAuthDetail({
       <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
         {/* 一、合作状态 */}
         <section>
-          <h4 style={{ margin: '0 0 8px', fontSize: 'var(--fs-13)', fontWeight: 700, color: 'var(--color-text-1)' }}>① 合作状态（药厂控制 · 本服务商只读）</h4>
+          <h4 style={{ margin: '0 0 8px', fontSize: 'var(--fs-13)', fontWeight: 700, color: 'var(--color-text-1)' }}>① 合作状态（药厂控制 · 本服务提供方只读）</h4>
           <div style={{ border: '1px solid var(--color-border)', borderRadius: 8, padding: 12, display: 'grid', gap: 6, fontSize: 'var(--fs-13)' }}>
             <div>
               <span style={{ color: '#9CA3AF' }}>合作状态 </span>
-              <StatusTag status={rel.status === 'active' ? '合作中' : rel.status === 'paused' ? '已暂停' : '已终止'} size="sm" />
+              <StatusTag status={rel.status === 'active' ? '合作中' : '已停止'} size="sm" />
             </div>
             <div><span style={{ color: '#9CA3AF' }}>合作生效日 </span>{rel.effectiveFrom}</div>
-            <div><span style={{ color: '#9CA3AF' }}>关系来源 </span>{rel.source === 'manual' ? '药厂线下准入导入（资质审查线下完成）' : '服务商准入审核通过'}</div>
-            {rel.pausedAt && <div><span style={{ color: '#9CA3AF' }}>暂停时间 </span>{rel.pausedAt}{rel.pausedReason ? ` · ${rel.pausedReason}` : ''}</div>}
-            {rel.terminatedAt && <div><span style={{ color: '#9CA3AF' }}>终止时间 </span>{rel.terminatedAt}{rel.terminatedReason ? ` · ${rel.terminatedReason}` : ''}</div>}
+            <div><span style={{ color: '#9CA3AF' }}>关系来源 </span>{rel.source === 'manual' ? '药厂线下准入导入（资质审查线下完成）' : '服务提供方准入审核通过'}</div>
+            {rel.stoppedAt && <div><span style={{ color: '#9CA3AF' }}>停止时间 </span>{rel.stoppedAt}{rel.stoppedReason ? ` · ${rel.stoppedReason}` : ''}</div>}
             <div><span style={{ color: '#9CA3AF' }}>最近使用 </span>{rel.lastUsedAt ?? '—'}</div>
-            {rel.status === 'paused' && (
-              <div style={{ color: '#C77A16', fontSize: 'var(--fs-12)' }}>
-                合作已暂停期间：不可承接新任务或新增拜访，药厂不可新增业务授权；在途任务可正常推进收尾与结算，历史数据可正常查阅导出。
-              </div>
-            )}
-            {rel.status === 'terminated' && (
-              <div style={{ color: '#475569', fontSize: 'var(--fs-12)' }}>
-                合作已终止：业务授权已全部撤销，禁止一切新增与收尾写操作；可正常进入该药厂查阅与导出历史业务数据（只读归档模式）。
+            {rel.status === 'stopped' && (
+              <div style={{ color: '#667085', fontSize: 'var(--fs-12)' }}>
+                当前合作已停止：药厂暂不再发出新任务；此前已发出的任务仍按原流程正常确认、执行与结算，历史数据正常查阅导出。
               </div>
             )}
           </div>
@@ -297,7 +292,7 @@ function PharmaAuthDetail({
           <h4 style={{ margin: '0 0 8px', fontSize: 'var(--fs-13)', fontWeight: 700, color: 'var(--color-text-1)' }}>③ 内部使用范围（只读 · 配置在「角色与数据范围」）</h4>
           {internalUses.length === 0 ? (
             <div style={{ fontSize: 'var(--fs-13)', color: '#9CA3AF', border: '1px solid var(--color-border)', borderRadius: 8, padding: 12 }}>
-              暂无成员被授予该药厂；服务商管理员可在「角色与数据范围 · 已授权成员」中，在药厂授权范围内为成员配置。
+              暂无成员被授予该药厂；服务提供方管理员可在「角色与数据范围 · 已授权成员」中，在药厂授权范围内为成员配置。
             </div>
           ) : (
             <div style={{ border: '1px solid var(--color-border)', borderRadius: 8, overflow: 'hidden' }}>

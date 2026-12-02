@@ -12,7 +12,7 @@
  * - 运行时仍与上游有效授权实时取交集（默认拒绝），本编辑器只负责「配置意图」。
  */
 import { useMemo } from 'react';
-import { Building2, CheckCircle2, PauseCircle, XCircle } from 'lucide-react';
+import { Building2, CheckCircle2, XCircle } from 'lucide-react';
 import { Button } from './Button';
 import {
   authorizedVarietyLinesOfPharma,
@@ -42,11 +42,10 @@ const chip = (active: boolean) =>
     cursor: 'pointer',
   }) as const;
 
-/** 药厂上游授权健康度（卡片标签）：合作状态 × 品种授权有效性实时判定 */
-export function pharmaAuthHealth(providerTenantId: string, pharmaTenantId: string): '有效' | '合作暂停' | '授权已撤销' | '无有效授权' {
+/** 药厂上游授权健康度（卡片标签）：停止合作不影响既有授权与旧单人员交接，只检查合作存在与品种授权有效性 */
+export function pharmaAuthHealth(providerTenantId: string, pharmaTenantId: string): '有效' | '授权已撤销' | '无有效授权' {
   const rel = relationshipBetween(pharmaTenantId, providerTenantId);
-  if (!rel || rel.status === 'terminated') return '无有效授权';
-  if (rel.status === 'paused') return '合作暂停';
+  if (!rel) return '无有效授权';
   const lines = authorizedVarietyLinesOfPharma(providerTenantId, pharmaTenantId);
   if (lines.length === 0) return '授权已撤销';
   return '有效';
@@ -82,10 +81,8 @@ export function BizScopeCards({
             const healthStyle =
               health === '有效'
                 ? { fg: '#248A5A', bg: '#E6F5ED' }
-                : health === '合作暂停'
-                  ? { fg: '#C77A16', bg: '#FEF3E2' }
-                  : { fg: '#C73A3A', bg: '#FEECEC' };
-            const HealthIcon = health === '有效' ? CheckCircle2 : health === '合作暂停' ? PauseCircle : XCircle;
+                : { fg: '#C73A3A', bg: '#FEECEC' };
+            const HealthIcon = health === '有效' ? CheckCircle2 : XCircle;
             const narrowed = scope.regionCodes.length > 0;
             return (
               <div key={scope.pharmaTenantId} style={{ border: '1px solid var(--color-border)', borderRadius: 8, padding: '10px 12px', display: 'grid', gap: 6 }}>
@@ -176,7 +173,7 @@ export function BizScopeEditor({
     <div style={{ display: 'grid', gap: 10 }}>
       {candidates.length === 0 && (
         <div style={{ border: '1px dashed var(--color-border)', borderRadius: 8, padding: 14, fontSize: 'var(--fs-13)', color: '#9CA3AF' }}>
-          本服务商当前没有「合作生效 ∧ 有效品种授权」的药厂，无可配置承接范围。
+          本服务提供方当前没有「合作生效 ∧ 有效品种授权」的药厂，无可配置承接范围。
         </div>
       )}
       {candidates.map(pharmaId => {

@@ -365,7 +365,7 @@ export function BudgetAnalysis({ navigate, focus }: Props) {
     <div style={{ display: 'flex', flexDirection: 'column', height: '100%' }}>
       <PageHeader
         title="预算执行分析"
-        description="明细粒度 = 服务商 × 品种 × 地区（默认当前月）。月度预算按预算行覆盖的授权「品种×地区」组合均摊（合计 = 服务商当月预算）；已结算实际按确认结算单零分摊归集。点击「已结算实际金额」→ 结算单列表 → 结算单号看整单明细 → 关联任务在本页查看任务详情。"
+        description="明细粒度 = 服务提供方 × 品种 × 地区（默认当前月）。月度预算按预算行覆盖的授权「品种×地区」组合均摊（合计 = 服务提供方当月预算）；已结算实际按确认结算单零分摊归集。点击「已结算实际金额」→ 结算单列表 → 结算单号看整单明细 → 关联任务在本页查看任务详情。"
         actions={
           <Button variant="outline" size="md" icon={<ArrowLeft size={14} />} onClick={() => navigate('budget-plan')}>
             返回预算计划
@@ -404,7 +404,7 @@ export function BudgetAnalysis({ navigate, focus }: Props) {
           ] : [
             { id: 'year', label: '年度', type: 'select', options: [{ value: '2026', label: '2026' }, { value: '2027', label: '2027' }] },
             { id: 'month', label: '月份', type: 'select', options: [{ value: '', label: '全部月份' }, ...MONTH_OPTIONS] },
-            { id: 'provider', label: '服务提供商', type: 'select', options: sessionProviders.map((p) => ({ value: p, label: p })) },
+            { id: 'provider', label: '服务提供方', type: 'select', options: sessionProviders.map((p) => ({ value: p, label: p })) },
             { id: 'variety', label: '品种', type: 'select', options: varietyNameOptions(sessionVarieties, names) },
             { id: 'region', label: '区域', type: 'select', options: [{ value: '', label: '全部区域' }, ...REGION_OPTIONS] },
           ]}
@@ -473,7 +473,7 @@ export function BudgetAnalysis({ navigate, focus }: Props) {
           <table style={{ width: '100%', borderCollapse: 'collapse', minWidth: 960 }}>
             <thead>
               <tr>
-                {['服务商', '品种', '地区', '月度预算', '已结算实际金额', '差异金额', '差异率'].map((h, i) => (
+                {['服务提供方', '品种', '地区', '月度预算', '已结算实际金额', '差异金额', '差异率'].map((h, i) => (
                   <th key={h} style={i < 3 ? { ...th, textAlign: 'left' } : th}>{h}</th>
                 ))}
               </tr>
@@ -512,7 +512,7 @@ export function BudgetAnalysis({ navigate, focus }: Props) {
           </table>
         </div>
         <div style={{ fontSize: 'var(--fs-12)', color: '#9CA3AF', lineHeight: 1.8, marginBottom: 20 }}>
-          口径说明：明细粒度 = 服务商 × 品种 × 地区（默认当前月）。月度预算按预算行覆盖的授权「品种×地区」组合整除均摊（余数补到前几个组合，合计 = 服务商当月预算），是展示层分摊值、不是落库数据。已结算实际按确认结算单零分摊归集。差异 = 月度预算 − 已结算实际；预算为 0 显示「无预算」。点击「已结算实际金额」打开结算单列表，点结算单号看整单明细，点关联任务在本页查看任务详情。
+          口径说明：明细粒度 = 服务提供方 × 品种 × 地区（默认当前月）。月度预算按预算行覆盖的授权「品种×地区」组合整除均摊（余数补到前几个组合，合计 = 服务提供方当月预算），是展示层分摊值、不是落库数据。已结算实际按确认结算单零分摊归集。差异 = 月度预算 − 已结算实际；预算为 0 显示「无预算」。点击「已结算实际金额」打开结算单列表，点结算单号看整单明细，点关联任务在本页查看任务详情。
         </div>
         </>
         )}
@@ -532,7 +532,7 @@ export function BudgetAnalysis({ navigate, focus }: Props) {
         ) : (
           <table style={{ width: '100%', borderCollapse: 'collapse' }}>
             <thead>
-              <tr>{['结算单号', '关联任务', '推广时段', '服务提供商', '工作组', '执行归属月份', '确认日期', '结算金额'].map((h) => <th key={h} style={{ ...th, textAlign: 'left' }}>{h}</th>)}</tr>
+              <tr>{['结算单号', '关联任务', '推广时段', '服务提供方', '工作组', '执行归属月份', '确认日期', '结算金额'].map((h) => <th key={h} style={{ ...th, textAlign: 'left' }}>{h}</th>)}</tr>
             </thead>
             <tbody>
               {billDrillRows.map((r) => (

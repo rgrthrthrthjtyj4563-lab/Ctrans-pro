@@ -10,6 +10,7 @@ import {
   Upload,
 } from 'lucide-react';
 import { PageHeader } from '../../components/PageHeader';
+import { FilterBar } from '../../components/FilterBar';
 import { Button } from '../../components/Button';
 import { Modal } from '../../components/Modal';
 import { EmptyState } from '../../components/EmptyState';
@@ -27,9 +28,12 @@ import { getTenantRegistrySnapshot } from '../../data/tenantRegistry';
 import { usePermission } from '../../context/PermissionContext';
 import { useCooperationRevision } from '../../hooks/useServingBizScope';
 import { consumeOpenAccessClaim, consumeOpenAccessTask } from './providerAdmission';
+import { tdStyle, thStyle } from '../permUi';
+import { ProviderTemplatesTab } from './ProviderTemplatesTab';
 import {
   AuditPointsBox as SharedAuditPoints,
   CountHint,
+  DrawerTabs,
   FileChip,
   GroupHeader,
   HistoryTimeline,
@@ -41,8 +45,8 @@ import {
 } from './shared';
 
 /**
- * 服务商侧 · 准入任务（2026-09-21 反撮合整改；2026-11-30 对齐《准入管理》文档）
- * 药厂是准入流程的唯一发起方：任务由药厂创建并发送给本服务商主体，
+ * 服务商侧 · 服务提供方准入（2026-12-01 对齐药厂侧板块结构：页面级两页签 准入任务 / 准入模板 + 筛选 + 同款表格）
+ * 药厂是准入流程的唯一发起方：任务由药厂创建并线下告知准入码，服务商输码领取后在本页提交材料；
  * 本页只呈现「发给自己的任务」——不提供药厂搜索、药厂浏览或自主发起入口；
  * 服务商可在「待服务商提交」提交材料、在「已驳回」（按项退回）修改驳回项后重新提交。
  * 文档 4.5：输码页对已线下完成准入的服务商直接提示「该服务商已线下操作过准入」，不再走线上输码；
@@ -51,10 +55,25 @@ import {
 
 interface Props {
   addToast: (msg: Omit<ToastMessage, 'id'>) => void;
+  /**
+   * 只读：无「提交准入材料」权限（服务商菜单按身份固定，角色只决定操作）或角色预览时，
+   * 隐藏输码与提交动作，仍可查看任务与模板。
+   */
+  readOnly?: boolean;
 }
 
 /** 服务商可提交材料的窗口态：待服务商提交=首次提交；已驳回=按项退回后修改驳回项重新提交（通过项锁定） */
 const EDITABLE_STATUSES = ['待服务商提交', '已驳回'];
+/** 列表可见状态（与药厂侧「服务提供方准入」任务列表同口径；已撤回等历史不展示）与排序：待贵司处理在前 */
+const VISIBLE_STATUSES = ['待服务商提交', '审核中', '已驳回', '已准入'] as const;
+const ORDER: Record<string, number> = { 待服务商提交: 0, 已驳回: 1, 审核中: 2, 已准入: 3 };
+
+/** 任务发起时间（与药厂侧一致：取任务创建时间，格式 MM-DD HH:mm；缺失显示「—」） */
+function fmtMDHM(t?: string): string {
+  if (!t) return '—';
+  const m = t.match(/^\d{4}-(\d{2}-\d{2}) (\d{2}:\d{2})/);
+  return m ? `${m[1]} ${m[2]}` : t;
+}
 
 /**
  * 8 格准入码输入（文档 4.5：8 格大输入框，逐格录入，支持整段粘贴，确认前可修改）
@@ -111,12 +130,16 @@ function CodeInput8({ value, onChange }: { value: string; onChange: (v: string) 
   );
 }
 
-export function MyTasksTab({ addToast }: Props) {
+export function MyTasksTab({ addToast, readOnly = false }: Props) {
   const { myTasks, claimTask } = useVendorAccess();
-  const { principal, previewReadOnly } = usePermission();
+  const { principal } = usePermission();
   const coopRev = useCooperationRevision();
   const myTenantId = principal.realm === 'TENANT' ? principal.tenantId : '';
   const [activeId, setActiveId] = useState<string | null>(null);
+  /** 页面级两页签（与药厂侧「服务提供方准入」同结构）：准入任务 / 准入模板（服务商只读） */
+  const [tab, setTab] = useState<'tasks' | 'templates'>('tasks');
+  const [filters, setFilters] = useState<Record<string, string>>({ kw: '', status: '' });
+  const [applied, setApplied] = useState<Record<string, string>>({ kw: '', status: '' });
   /** 输入准入码发起准入 */
   const [claimOpen, setClaimOpen] = useState(false);
   const [claimCode, setClaimCode] = useState('');
@@ -127,14 +150,21 @@ export function MyTasksTab({ addToast }: Props) {
   useEffect(() => {
     const targetId = consumeOpenAccessTask();
     if (targetId) setActiveId(targetId);
-    if (!previewReadOnly && consumeOpenAccessClaim()) setClaimOpen(true);
-  }, [previewReadOnly]);
+    if (!readOnly && consumeOpenAccessClaim()) setClaimOpen(true);
+  }, [readOnly]);
 
-  /** 尚未建立任何合作：空列表给出「尚未建立合作，暂不能开展业务」引导 */
+  /** 尚未建立任何合作：空列表给出双路径（准入码发起准入 / 药厂用企业码直接添加）引导 */
   const unadmitted = useMemo(() => {
     void coopRev;
     return myTenantId ? relationshipsOfProvider(myTenantId).length === 0 : false;
   }, [myTenantId, coopRev]);
+  const myEnterpriseCode = useMemo(
+    () =>
+      myTenantId
+        ? getTenantRegistrySnapshot().tenants.find((t) => t.enterpriseOrgId === myTenantId)?.primaryCode
+        : undefined,
+    [myTenantId],
+  );
 
   function handleClaim() {
     const res = claimTask(claimCode);
@@ -146,7 +176,7 @@ export function MyTasksTab({ addToast }: Props) {
       addToast({
         type: 'success',
         title: '已发起准入',
-        description: `任务已绑定本服务商主体（${claimed ? claimed.pharmaName : '药厂'}），请在列表中提交材料。`,
+        description: `任务已绑定本服务提供方主体（${claimed ? claimed.pharmaName : '药厂'}），请在列表中提交材料。`,
       });
     } else {
       setClaimError(res.error ?? '发起失败');
@@ -155,20 +185,34 @@ export function MyTasksTab({ addToast }: Props) {
 
   const active = activeId ? myTasks.find((r) => r.id === activeId) : undefined;
 
-  /** 列表展示口径：已撤回等封闭态历史记录不显示（撤回任务数据与操作记录保留） */
+  /** 列表展示口径：可见状态内按处理紧迫度排序（撤回任务数据与操作记录保留，不在列表展示） */
   const shownTasks = useMemo(
-    () => myTasks.filter((r) => r.status !== '已撤回'),
+    () =>
+      myTasks
+        .filter((r) => (VISIBLE_STATUSES as readonly string[]).includes(r.status))
+        .slice()
+        .sort((a, b) => (ORDER[a.status] ?? 9) - (ORDER[b.status] ?? 9) || (b.createdAt ?? '').localeCompare(a.createdAt ?? '')),
     [myTasks],
   );
+  const filteredTasks = useMemo(() => {
+    const kw = applied.kw?.trim().toLowerCase();
+    return shownTasks.filter((t) => {
+      if (kw && !`${t.pharmaName} ${t.id}`.toLowerCase().includes(kw)) return false;
+      if (applied.status && t.status !== applied.status) return false;
+      return true;
+    });
+  }, [shownTasks, applied]);
+  /** 待贵司首次提交的任务数（「已驳回」需修改重提，在列表中单独标注，不计入此数） */
+  const toSubmit = shownTasks.filter((r) => r.status === '待服务商提交').length;
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', height: '100%' }}>
       <PageHeader
-        title="准入任务"
-        description="输入药厂提供的准入码，发起准入。您可仅在任务授权范围内提交材料。"
-        dataRange="本服务商主体"
+        title="服务提供方准入"
+        description="药厂发起准入任务并线下提供一次性准入码；输入准入码领取任务，按药厂的材料模板提交材料，审核通过即建立合作。"
+        dataRange="本服务提供方主体"
         actions={
-          !previewReadOnly ? (
+          !readOnly ? (
             <Button variant="primary" size="sm" icon={<KeyRound size={14} />} onClick={() => setClaimOpen(true)}>
               输入准入码
             </Button>
@@ -176,73 +220,125 @@ export function MyTasksTab({ addToast }: Props) {
         }
       />
 
-      <div style={{ flex: 1, overflow: 'auto', padding: 16 }}>
-        {active ? (
-          <TaskWorkspace task={active} addToast={addToast} onBack={() => setActiveId(null)} />
-        ) : shownTasks.length === 0 ? (
-          unadmitted ? (
-            /* 建号 ≠ 可用：尚未建立合作的服务商空列表给出明确的下一步 */
-            <EmptyState
-              icon={ShieldAlert}
-              title="尚未建立合作关系，暂不能开展业务"
-              description="账号已创建，但还不能开展业务：请输入药厂提供的 8 位准入码发起准入，药厂审核通过后即可承接任务。"
-              action={!previewReadOnly ? { label: '输入准入码', onClick: () => setClaimOpen(true) } : undefined}
+      {active ? (
+        /* 任务工作台：详情 + 状态内提交材料 */
+        <div style={{ flex: 1, overflow: 'auto', padding: 16 }}>
+          <TaskWorkspace task={active} addToast={addToast} onBack={() => setActiveId(null)} readOnly={readOnly} />
+        </div>
+      ) : (
+        <>
+          <div style={{ padding: '0 16px' }}>
+            <DrawerTabs<'tasks' | 'templates'>
+              tabs={[
+                { key: 'tasks', label: '准入任务' },
+                { key: 'templates', label: '准入模板' },
+              ]}
+              active={tab}
+              onChange={setTab}
             />
+          </div>
+
+          {tab === 'templates' ? (
+            <ProviderTemplatesTab tasks={myTasks} />
           ) : (
-            <EmptyState
-              icon={Inbox}
-              title="暂无准入任务"
-              description="暂无待处理的药厂准入任务，请联系合作药厂获取准入码。"
-            />
-          )
-        ) : (
-          <>
-            <div style={{ background: '#fff', border: '1px solid var(--color-border)', borderRadius: 8, overflow: 'hidden' }}>
-              <div style={{ overflowX: 'auto' }}>
-                <table style={{ width: '100%', borderCollapse: 'collapse', minWidth: 640 }}>
-                  <thead>
-                    <tr>
-                      {/* 文档 4.2 服务商视角 4 列：药厂 / 材料模板 / 状态 / 操作（无时间列） */}
-                      {['药厂名称', '材料模板', '状态', '操作'].map((h) => (
-                        <th key={h} style={{ textAlign: 'left', padding: '10px 14px', fontSize: 'var(--fs-12)', fontWeight: 600, color: '#667085', background: '#F9FAFB', borderBottom: '1px solid var(--color-border)', whiteSpace: 'nowrap' }}>{h}</th>
-                      ))}
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {shownTasks.map((r, idx) => {
-                      const editable = EDITABLE_STATUSES.includes(r.status) && !previewReadOnly;
-                      return (
-                        <tr key={r.id} style={{ background: idx % 2 === 0 ? '#fff' : '#FAFAFA' }}>
-                          <td style={{ padding: '11px 14px', fontSize: 'var(--fs-13)', fontWeight: 600, borderBottom: '1px solid #F3F4F6' }}>
-                            {r.pharmaName}
-                          </td>
-                          <td style={{ padding: '11px 14px', fontSize: 'var(--fs-13)', borderBottom: '1px solid #F3F4F6' }}>
-                            {r.requirementSnapshot.templateName}
-                            <span style={{ color: 'var(--color-brand)', fontWeight: 600, marginLeft: 6 }}>{r.templateVersion}</span>
-                          </td>
-                          <td style={{ padding: '11px 14px', borderBottom: '1px solid #F3F4F6' }}>
-                            <StatusTag status={r.status} />
-                          </td>
-                          <td style={{ padding: '11px 14px', borderBottom: '1px solid #F3F4F6', whiteSpace: 'nowrap' }}>
-                            {editable && (
-                              <Button variant="primary" size="sm" onClick={() => setActiveId(r.id)}>
-                                {r.status === '已驳回' ? '修改后重新提交' : '提交材料'}
-                              </Button>
-                            )}
-                            {!editable && (
-                              <Button variant="ghost" size="sm" onClick={() => setActiveId(r.id)}>查看详情</Button>
-                            )}
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </div>
+            <div style={{ flex: 1, overflow: 'auto', padding: 16 }}>
+              {shownTasks.length === 0 ? (
+                unadmitted ? (
+                  /* 尚未建立合作的服务商空列表：明确准入码与企业码直连两种合作建立方式 */
+                  <EmptyState
+                    icon={ShieldAlert}
+                    title="尚未与药厂建立合作关系"
+                    description="可通过两种方式建立合作：① 输入药厂提供的 8 位准入码发起准入，审核通过后生效；② 联系合作药厂，在「合作关系」中添加本企业的企业码直接建立合作。"
+                    hint={myEnterpriseCode ? `本企业码：${myEnterpriseCode}（可提供给合作药厂直接添加）` : undefined}
+                    action={!readOnly ? { label: '输入准入码', onClick: () => setClaimOpen(true) } : undefined}
+                  />
+                ) : (
+                  <EmptyState
+                    icon={Inbox}
+                    title="暂无准入任务"
+                    description="暂无药厂发给本企业的准入任务；可请合作药厂发起准入任务并提供准入码，或联系药厂在「合作关系」中添加本企业码直接建立合作。"
+                  />
+                )
+              ) : (
+                <>
+                  <FilterBar
+                    fields={[
+                      { id: 'kw', label: '药厂', type: 'text' as const, placeholder: '药厂名称 / 任务编号', width: 230 },
+                      { id: 'status', label: '状态', type: 'select' as const, options: [{ value: '', label: '全部' }, ...VISIBLE_STATUSES.map((v) => ({ value: v, label: v }))] },
+                    ]}
+                    values={filters}
+                    onChange={(id, val) => setFilters((p) => ({ ...p, [id]: val }))}
+                    onSearch={() => setApplied(filters)}
+                    onReset={() => { setFilters({ kw: '', status: '' }); setApplied({ kw: '', status: '' }); }}
+                    stats={
+                      <span style={{ display: 'inline-flex', alignItems: 'center', gap: 10, fontSize: 'var(--fs-13)', color: '#667085' }}>
+                        共 <strong style={{ color: 'var(--color-text-1)', fontFamily: mono }}>{filteredTasks.length}</strong> 条
+                        {toSubmit > 0 && (
+                          <button
+                            onClick={() => {
+                              setFilters((p) => ({ ...p, status: '待服务商提交' }));
+                              setApplied((p) => ({ kw: p.kw ?? '', status: '待服务商提交' }));
+                            }}
+                            style={{ display: 'inline-flex', alignItems: 'center', gap: 5, border: '1px solid #F5D99A', background: '#FEF3E2', color: '#C77A16', borderRadius: 999, padding: '2px 10px', fontSize: 'var(--fs-12)', fontWeight: 600, cursor: 'pointer' }}
+                          >
+                            待提交 {toSubmit}
+                          </button>
+                        )}
+                      </span>
+                    }
+                  />
+
+                  <div style={{ background: '#fff', border: '1px solid var(--color-border)', borderRadius: 8, overflow: 'hidden' }}>
+                    {filteredTasks.length === 0 ? (
+                      <EmptyState title="没有符合筛选条件的任务" description="调整搜索或状态筛选后重试。" />
+                    ) : (
+                      <div style={{ overflowX: 'auto' }}>
+                        <table style={{ width: '100%', borderCollapse: 'collapse', minWidth: 860 }}>
+                          <thead>
+                            <tr>
+                              {/* 与药厂侧任务列表同结构 5 列：对方主体 / 材料模板 / 状态 / 任务发起时间 / 操作 */}
+                              {['药厂', '材料模板', '状态', '任务发起时间', '操作'].map((h) => (
+                                <th key={h} style={thStyle}>{h}</th>
+                              ))}
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {filteredTasks.map((r) => {
+                              const editable = EDITABLE_STATUSES.includes(r.status) && !readOnly;
+                              return (
+                                <tr key={r.id}>
+                                  <td style={{ ...tdStyle, fontWeight: 600, color: 'var(--color-text-1)' }}>{r.pharmaName}</td>
+                                  <td style={tdStyle}>
+                                    <div style={{ fontSize: 'var(--fs-13)' }}>{r.requirementSnapshot.templateName}</div>
+                                    <div style={{ fontSize: 'var(--fs-11)', color: 'var(--color-text-3)' }}>{r.templateVersion}</div>
+                                  </td>
+                                  <td style={tdStyle}><StatusTag status={r.status} size="sm" /></td>
+                                  <td style={{ ...tdStyle, fontFamily: mono, whiteSpace: 'nowrap' }}>{fmtMDHM(r.createdAt)}</td>
+                                  <td style={{ ...tdStyle, whiteSpace: 'nowrap' }}>
+                                    <div style={{ display: 'flex', gap: 4, alignItems: 'center' }}>
+                                      {editable ? (
+                                        <Button variant="primary" size="sm" onClick={() => setActiveId(r.id)}>
+                                          {r.status === '已驳回' ? '修改后重新提交' : '提交材料'}
+                                        </Button>
+                                      ) : (
+                                        <Button variant="ghost" size="sm" onClick={() => setActiveId(r.id)}>查看详情</Button>
+                                      )}
+                                    </div>
+                                  </td>
+                                </tr>
+                              );
+                            })}
+                          </tbody>
+                        </table>
+                      </div>
+                    )}
+                  </div>
+                </>
+              )}
             </div>
-          </>
-        )}
-      </div>
+          )}
+        </>
+      )}
 
       {/* 输入准入码发起准入（一次性；发起即绑定本服务商主体） */}
       <Modal
@@ -260,7 +356,7 @@ export function MyTasksTab({ addToast }: Props) {
         <div style={{ textAlign: 'center', padding: '4px 0' }}>
           <CodeInput8 value={claimCode} onChange={(v) => { setClaimCode(v); if (claimError) setClaimError(''); }} />
           <div style={{ marginTop: 10, fontSize: 'var(--fs-12)', color: 'var(--color-text-3)' }}>
-            请输入药厂线下提供给贵司的一次性准入码；确认前可修改，发起后任务将绑定本服务商主体。
+            请输入药厂线下提供给贵司的一次性准入码；确认前可修改，发起后任务将绑定本服务提供方主体。
             <br />演示环境固定准入码：<span style={{ fontFamily: mono, fontWeight: 700, color: 'var(--color-text-2)' }}>12345678</span>
           </div>
           {claimError && <div style={{ marginTop: 8, fontSize: 'var(--fs-12)', color: '#C73A3A' }}>{claimError}</div>}
@@ -327,14 +423,17 @@ function TaskWorkspace({
   task,
   addToast,
   onBack,
+  readOnly = false,
 }: {
   task: VendorAccessRecord;
   addToast: (msg: Omit<ToastMessage, 'id'>) => void;
   onBack: () => void;
+  /** 只读（无提交权限 / 角色预览）：工作台内不开放材料编辑与提交 */
+  readOnly?: boolean;
 }) {
   const { myTasks, submitTaskMaterial } = useVendorAccess();
   const { previewReadOnly } = usePermission();
-  const editable = EDITABLE_STATUSES.includes(task.status) && !previewReadOnly;
+  const editable = EDITABLE_STATUSES.includes(task.status) && !previewReadOnly && !readOnly;
   /** 驳回重提场景：通过项锁定只读、驳回项按原因修改 */
   const isResubmit = task.status === '已驳回';
   const verdicts = task.itemVerdicts ?? {};

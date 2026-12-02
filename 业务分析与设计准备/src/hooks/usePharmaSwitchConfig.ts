@@ -3,6 +3,7 @@
  * - live / drafts / history 三段状态 + 按药厂作用域持久化
  * - saveRule 只写草稿（与生效值相同则移除，不产生虚假修改）
  * - publish：先校验冲突，通过后合并草稿 → 版本递增 → 保留快照 → 清空草稿
+ * - activateVersion：把任一历史快照切为当前生效配置（草稿非空时拒绝）
  * 成果验收共享上下文的同步由页面在发布成功后执行（草稿阶段不提前生效）。
  */
 import { useCallback, useEffect, useMemo, useState } from "react"
@@ -10,12 +11,10 @@ import {
   conflictsOf,
   getRule,
   loadSwitchState,
-  normalizeSwitchConfig,
   nowSwitchStamp,
   persistSwitchState,
   sameRule,
   switchKey,
-  type SwitchProviderRef,
   type SwitchRule,
   type SwitchState,
 } from "../data/pharmaSwitchRules"
@@ -28,14 +27,13 @@ export interface PublishResult {
   count?: number
 }
 
-export function usePharmaSwitchConfig(pharmaId: string, providers: SwitchProviderRef[]) {
-  const [state, setState] = useState<SwitchState>(() => loadSwitchState(pharmaId, providers))
+export function usePharmaSwitchConfig(pharmaId: string) {
+  const [state, setState] = useState<SwitchState>(() => loadSwitchState(pharmaId))
   const [storageError, setStorageError] = useState(false)
 
   // 药厂作用域切换（会话重建之外的兜底）：整体换装载入，避免串药厂数据
   useEffect(() => {
-    setState(loadSwitchState(pharmaId, providers))
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    setState(loadSwitchState(pharmaId))
   }, [pharmaId])
 
   useEffect(() => {
@@ -43,17 +41,22 @@ export function usePharmaSwitchConfig(pharmaId: string, providers: SwitchProvide
   }, [pharmaId, state])
 
   const merged = useMemo(() => ({ ...state.live, ...state.drafts }), [state])
-  const version = state.history[0]?.version ?? 1
+  // 生效版本 = 当前启用的快照（缺省最新一版）；新版本号始终取历史最大值 + 1，切回旧版后再发布不会撞号
+  const version = state.activeVersion ?? state.history[0]?.version ?? 1
+  const nextVersion = useMemo(
+    () => state.history.reduce((max, h) => Math.max(max, h.version), 0) + 1,
+    [state.history],
+  )
   const draftCount = Object.keys(state.drafts).length
-  const conflicts = useMemo(() => conflictsOf(merged, providers), [merged, providers])
+  const conflicts = useMemo(() => conflictsOf(merged), [merged])
 
   const saveRule = useCallback(
-    (ownerKey: string, scene: string, rule: SwitchRule, base?: SwitchRule) => {
+    (scene: string, rule: SwitchRule, base?: SwitchRule) => {
       setState((prev) => {
-        const key = switchKey(ownerKey, scene, rule.name)
+        const key = switchKey(scene, rule.name)
         const fallback = base ?? rule
         // 与当前生效解析值相同 → 不入草稿；已在草稿中则移除（还原"无修改"）
-        if (sameRule(getRule(prev.live, ownerKey, scene, fallback), rule)) {
+        if (sameRule(getRule(prev.live, scene, fallback), rule)) {
           if (!prev.drafts[key]) return prev
           const drafts = { ...prev.drafts }
           delete drafts[key]
@@ -72,14 +75,13 @@ export function usePharmaSwitchConfig(pharmaId: string, providers: SwitchProvide
   const publish = useCallback((): PublishResult => {
     const count = Object.keys(state.drafts).length
     if (!count) return { ok: false, errors: ["暂无待发布修改"] }
-    const mergedNow = { ...state.live, ...state.drafts }
-    const errors = conflictsOf(mergedNow, providers)
+    const config = { ...state.live, ...state.drafts }
+    const errors = conflictsOf(config)
     if (errors.length) return { ok: false, errors }
-    const config = normalizeSwitchConfig(mergedNow, providers)
-    const nextVersion = version + 1
     setState({
       live: config,
       drafts: {},
+      activeVersion: nextVersion,
       history: [
         {
           version: nextVersion,
@@ -91,17 +93,33 @@ export function usePharmaSwitchConfig(pharmaId: string, providers: SwitchProvide
       ],
     })
     return { ok: true, errors: [], version: nextVersion, count }
-  }, [state, providers, version])
+  }, [state, nextVersion])
+
+  /** 切换生效版本：把指定历史快照设为当前生效配置；有未发布草稿时拒绝，避免草稿叠在另一版规则上 */
+  const activateVersion = useCallback(
+    (target: number): PublishResult => {
+      const count = Object.keys(state.drafts).length
+      if (count) return { ok: false, errors: ["有未发布的草稿修改，请先发布或放弃后再切换生效版本"] }
+      const snapshot = state.history.find((h) => h.version === target)
+      if (!snapshot) return { ok: false, errors: [`未找到版本 V${target}`] }
+      if (target === version) return { ok: false, errors: [`V${target} 已是当前生效版本`] }
+      setState((prev) => ({ ...prev, live: snapshot.config, activeVersion: target }))
+      return { ok: true, errors: [], version: target }
+    },
+    [state, version],
+  )
 
   return {
     state,
     merged,
     version,
+    nextVersion,
     draftCount,
     conflicts,
     storageError,
     saveRule,
     discardDrafts,
     publish,
+    activateVersion,
   }
 }

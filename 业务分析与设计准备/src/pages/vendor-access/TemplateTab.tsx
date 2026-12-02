@@ -2,7 +2,6 @@ import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import {
   ArrowDown,
   ArrowUp,
-  FilePlus2,
   Layers,
   Pencil,
   Plus,
@@ -23,6 +22,7 @@ import {
   type TemplateInitSource,
 } from '../../context/VendorAccessContext';
 import { usePermission } from '../../context/PermissionContext';
+import { TemplateEditorHeader } from './TemplateEditorHeader';
 import {
   ACCESS_KIND_GROUPS,
   AuditPointsBox,
@@ -95,43 +95,20 @@ export function TemplateTab({ addToast, pharmaTenantId, pharmaName, embedded }: 
   if (editing) {
     return (
       <div style={{ display: 'flex', flexDirection: 'column', height: '100%' }}>
-        <PageHeader
-          title="编辑准入模板"
-          description="模板内容完全自定义；切换启用前服务商新申请按启用中模板生成清单。"
-          dataRange={pharmaName}
-        />
+        {/* 非嵌入时补页面级页头（与列表视图一致）；嵌入时宿主页已提供 h1 与页签，不再叠第二层页头 */}
+        {!embedded && (
+          <PageHeader title="准入模板" description="配置本厂准入要求：可维护多套模板，同时仅一套启用；服务提供方申请按启用中模板生成清单。" dataRange={pharmaName} />
+        )}
         <div style={{ flex: 1, overflow: 'auto', padding: 16 }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 14, flexWrap: 'wrap' }}>
-            <Button variant="ghost" size="sm" onClick={() => setEditingId(null)}>← 返回模板列表</Button>
-            <input
-              value={editing.name}
-              disabled={!canEdit}
-              onChange={(e) => renameTemplate(pharmaTenantId, editing.id, e.target.value)}
-              style={{
-                fontSize: 'var(--fs-16)', fontWeight: 700, color: 'var(--color-text-1)',
-                border: '1px solid transparent', borderRadius: 6, padding: '3px 8px', background: 'transparent',
-                outline: 'none', minWidth: 160,
-              }}
-              onFocus={(e) => (e.currentTarget.style.borderColor = 'var(--color-border-strong)')}
-              onBlur={(e) => (e.currentTarget.style.borderColor = 'transparent')}
-            />
-            {editing.enabled ? <StatusTag status="启用" /> : <StatusTag status="停用" />}
-            <span style={{ fontSize: 'var(--fs-12)', color: 'var(--color-text-2)' }}>
-              共 {editing.items.length} 项（必传 {editing.items.filter((i) => i.required).length} 项）
-            </span>
-            <span style={{ marginLeft: 'auto', display: 'flex', gap: 8 }}>
-              {canEdit && (
-                <>
-                  <Button variant="outline" size="sm" icon={<FilePlus2 size={13} />} onClick={() => setAddDefaultOpen(true)}>
-                    添加默认模板项
-                  </Button>
-                  <Button variant="primary" size="sm" icon={<Plus size={13} />} onClick={() => setItemModal({ mode: 'create' })}>
-                    新增项
-                  </Button>
-                </>
-              )}
-            </span>
-          </div>
+          <TemplateEditorHeader
+            template={editing}
+            canEdit={canEdit}
+            description="模板内容完全自定义；切换启用前服务提供方新申请按启用中模板生成清单。"
+            onBack={() => setEditingId(null)}
+            onRename={(name) => renameTemplate(pharmaTenantId, editing.id, name)}
+            onAddDefault={() => setAddDefaultOpen(true)}
+            onAddItem={() => setItemModal({ mode: 'create' })}
+          />
 
           {editing.items.length === 0 ? (
             <EmptyState
@@ -246,11 +223,11 @@ export function TemplateTab({ addToast, pharmaTenantId, pharmaName, embedded }: 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', height: '100%' }}>
       {!embedded && (
-        <PageHeader title="准入模板" description="配置本厂准入要求：可维护多套模板，同时仅一套启用；服务商申请按启用中模板生成清单。" dataRange={pharmaName} />
+        <PageHeader title="准入模板" description="配置本厂准入要求：可维护多套模板，同时仅一套启用；服务提供方申请按启用中模板生成清单。" dataRange={pharmaName} />
       )}
       <div style={{ flex: 1, overflow: 'auto', padding: 16 }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '9px 14px', marginBottom: 14, borderRadius: 8, background: 'var(--color-brand-subtle)', border: '1px solid color-mix(in srgb, var(--color-brand) 22%, transparent)', fontSize: 'var(--fs-13)', color: 'var(--color-brand)' }}>
-          说明：药厂可维护多套准入模板以适应不同合作场景，但同时仅允许一套处于「启用中」——服务商发起新申请时，将按当前唯一启用模板生成材料清单；切换模板不影响在途申请（提交时点快照）。
+          说明：药厂可维护多套准入模板以适应不同合作场景，但同时仅允许一套处于「启用中」——服务提供方发起新申请时，将按当前唯一启用模板生成材料清单；切换模板不影响在途申请（提交时点快照）。
         </div>
 
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(300px, 1fr))', gap: 14 }}>
@@ -317,7 +294,7 @@ export function TemplateTab({ addToast, pharmaTenantId, pharmaName, embedded }: 
           确认将「{enableTarget?.name}」设为启用中模板？
         </div>
         <div style={{ marginTop: 8, padding: '9px 12px', borderRadius: 6, background: '#FEF3E2', fontSize: 'var(--fs-12)', color: '#92400E', lineHeight: 1.7 }}>
-          切换后服务商<b>新申请</b>将按「{enableTarget?.name}」清单执行；<b>在途申请按提交时点快照审核，不受影响</b>。
+          切换后服务提供方<b>新申请</b>将按「{enableTarget?.name}」清单执行；<b>在途申请按提交时点快照审核，不受影响</b>。
         </div>
       </Modal>
 
@@ -386,7 +363,7 @@ function TemplateCard({
             background: 'var(--color-brand)', color: '#fff', fontSize: 'var(--fs-11)', fontWeight: 700,
           }}
         >
-          当前启用 · 服务商申请按本模板
+          当前启用 · 服务提供方申请按本模板
         </span>
       )}
       <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: template.enabled ? 4 : 0 }}>
@@ -761,7 +738,7 @@ function ItemEditModal({
 
         <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 'var(--fs-13)' }}>
           <input type="checkbox" checked={required} onChange={(e) => setRequired(e.target.checked)} style={{ accentColor: 'var(--color-brand)', width: 15, height: 15 }} />
-          必传/必填（服务商提交时强制校验）
+          必传/必填（服务提供方提交时强制校验）
         </label>
 
         {/* 上传类配置区：文件类=单份说明 / 图片类=数量设置 */}
@@ -779,13 +756,13 @@ function ItemEditModal({
                     </span>
                   </div>
                   <span style={{ fontSize: 'var(--fs-12)', color: 'var(--color-text-3)' }}>
-                    1-20 张；服务商可上传一张或多张，须满足最少张数（提交时不足会被拦截）
+                    1-20 张；服务提供方可上传一张或多张，须满足最少张数（提交时不足会被拦截）
                   </span>
                 </div>
             </div>
           ) : (
             <div style={{ padding: '9px 12px', borderRadius: 8, background: '#F9FAFB', border: '1px solid var(--color-border)', fontSize: 'var(--fs-12)', color: 'var(--color-text-2)', lineHeight: 1.7 }}>
-              文件类：服务商仅可上传 <strong style={{ color: 'var(--color-text-1)' }}>1 份</strong>文件；选择文件时支持批量勾选，系统仅保留一份，重新选择即替换。
+              文件类：服务提供方仅可上传 <strong style={{ color: 'var(--color-text-1)' }}>1 份</strong>文件；选择文件时支持批量勾选，系统仅保留一份，重新选择即替换。
             </div>
           )
         )}
@@ -795,7 +772,7 @@ function ItemEditModal({
           <div style={{ border: '1px solid var(--color-border)', borderRadius: 8, padding: 12 }}>
             <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 'var(--fs-13)', fontWeight: 600 }}>
               <input type="checkbox" checked={refOn} onChange={(e) => setRefOn(e.target.checked)} style={{ accentColor: 'var(--color-brand)', width: 15, height: 15 }} />
-              挂载参考模板（选填，上传样例文件供服务商下载对照出具）
+              挂载参考模板（选填，上传样例文件供服务提供方下载对照出具）
             </label>
             {refOn && (
               <div style={{ display: 'flex', flexDirection: 'column', gap: 10, marginTop: 10 }}>
@@ -837,7 +814,7 @@ function ItemEditModal({
                 <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 'var(--fs-13)', padding: '8px 10px', borderRadius: 6, background: 'var(--color-brand-subtle)' }}>
                   <input type="checkbox" checked={refEnforced} onChange={(e) => setRefEnforced(e.target.checked)} style={{ accentColor: 'var(--color-brand)', width: 15, height: 15 }} />
                   <span style={{ fontWeight: 600, color: 'var(--color-brand)' }}>必须使用该模板</span>
-                  <span style={{ fontSize: 'var(--fs-12)', color: 'var(--color-text-2)' }}>（开启后服务商端以强提示展示，如指定年度承诺书模版）</span>
+                  <span style={{ fontSize: 'var(--fs-12)', color: 'var(--color-text-2)' }}>（开启后服务提供方端以强提示展示，如指定年度承诺书模版）</span>
                 </label>
               </div>
             )}
@@ -887,7 +864,7 @@ function ItemEditModal({
 
         {/* 审核点 / 用途 */}
         <label style={fieldLabelStyle}>
-          审核点（选填；每行一条，服务商提交前可见，审核员逐条对照）
+          审核点（选填；每行一条，服务提供方提交前可见，审核员逐条对照）
           <textarea
             value={checkPoints}
             onChange={(e) => setCheckPoints(e.target.value)}

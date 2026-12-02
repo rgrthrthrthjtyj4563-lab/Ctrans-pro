@@ -105,7 +105,7 @@ export const scenarios: Scenario[] = [
   {
     id: '5',
     name: '项目验收申请',
-    description: '服务商项目完工验收流程，关联结算管理和预算核销',
+    description: '服务提供方项目完工验收流程，关联结算管理和预算核销',
     status: 'draft',
     category: 'finance',
     creator: '刘宇航',
@@ -224,7 +224,7 @@ export interface ApiMapping {
 
 export const apiMappings: ApiMapping[] = [
   { id: 'm1', sourceField: '项目编号', targetField: 'project_code', status: 'ok' },
-  { id: 'm2', sourceField: '服务商名称', targetField: 'vendor_name', status: 'ok' },
+  { id: 'm2', sourceField: '服务提供方名称', targetField: 'vendor_name', status: 'ok' },
   { id: 'm3', sourceField: '验收金额', targetField: 'settlement_amount', status: 'error', error: '字段类型不匹配：number vs string' },
   { id: 'm4', sourceField: '验收日期', targetField: 'accepted_at', status: 'ok' },
   { id: 'm5', sourceField: '申请人', targetField: 'applicant_id', status: 'warning', error: '目标字段可能为空' },

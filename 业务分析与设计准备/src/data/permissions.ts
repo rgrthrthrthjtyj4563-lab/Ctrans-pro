@@ -104,8 +104,8 @@ export const SCOPE_OPTIONS: { value: ScopeType; label: string; hint: string }[] 
     { value: "PHARMA", label: "本药厂全部", hint: "本药厂全部业务数据（授权挂企业根）" },
     {
       value: "PROVIDER",
-      label: "本服务商全部",
-      hint: "本服务商承接范围内的全部数据",
+      label: "本服务提供方全部",
+      hint: "本服务提供方承接范围内的全部数据",
     },
     {
       value: "DEPT",
@@ -529,17 +529,17 @@ export const RESOURCE_PAGES: ResourcePage[] = [
   {
     id: "vendor-access",
     module: "合作与授权",
-    name: "服务商准入",
+    name: "服务提供方准入",
     description:
-      "准入码制：药厂只选模板创建任务并生成一次性准入码（线下渠道告知服务商，系统不提供服务商检索）；服务商输入码发起准入后提交材料，药厂审核（驳回/通过/续期/失效/撤销）；准入通过即建立合作关系",
+      "准入码制：药厂只选模板创建任务并生成一次性准入码（线下渠道告知服务提供方，系统不提供服务提供方检索）；服务提供方输入码发起准入后提交材料，药厂审核（驳回/通过/续期/失效/撤销）；准入通过即建立合作关系",
     actions: acts("vendor-access", ["view", "create", "edit", "submit", "approve"]),
     realms: ["TENANT"],
   },
   {
     id: "vendor-access-records",
     module: "合作与授权",
-    name: "服务商准入提交记录",
-    description: "服务商查看本企业收到与提交过的准入任务及审核结果",
+    name: "服务提供方准入提交记录",
+    description: "服务提供方查看本企业收到与提交过的准入任务及审核结果",
     actions: acts("vendor-access-records", ["view"]),
     realms: ["TENANT"],
     tenantTypes: ["provider"],
@@ -566,7 +566,7 @@ export const RESOURCE_PAGES: ResourcePage[] = [
     id: "variety-auth",
     module: "合作与授权",
     name: "业务授权",
-    description: "药厂向服务商授予品种业务资格（企业间授权；仅合作生效的关系可授予；服务商成员的实际处理范围在「角色与数据范围 · 已授权成员」中二次收窄）",
+    description: "药厂向服务提供方授予品种业务资格（企业间授权；仅合作生效的关系可授予；服务提供方成员的实际处理范围在「角色与数据范围 · 已授权成员」中二次收窄）",
     actions: acts("variety-auth", ["view", "create", "edit", "delete", "approve"]),
     realms: ["TENANT"],
     tenantTypes: ["pharma"],
@@ -576,7 +576,7 @@ export const RESOURCE_PAGES: ResourcePage[] = [
     module: "合作与授权",
     name: "合作关系",
     description:
-      "本药厂与各服务商的合作关系台账：生效、暂停、恢复、终止（暂停后服务商全员即时不可进入本药厂业务）；外部已准入服务商经本页批量导入直接建立合作",
+      "本药厂与各服务提供方的合作关系台账：生效、暂停、恢复、终止（暂停后服务提供方全员即时不可进入本药厂业务）；外部已准入服务提供方经本页批量导入直接建立合作",
     actions: acts("pharma-cooperation", ["view", "edit", "approve"]),
     realms: ["TENANT"],
     tenantTypes: ["pharma"],
@@ -586,7 +586,7 @@ export const RESOURCE_PAGES: ResourcePage[] = [
     module: "合作与授权",
     name: "合同管理",
     description:
-      "归档已准入服务商的线下签署合同：上传即归档、删除恢复待上传；仅用于合作留档与后续审计查阅，不参与品种授权与价目表配置",
+      "归档已准入服务提供方的线下签署合同：上传即归档、删除恢复待上传；仅用于合作留档与后续审计查阅，不参与品种授权与价目表配置",
     actions: acts("contract-management", ["view", "create", "delete"]),
     realms: ["TENANT"],
     tenantTypes: ["pharma"],
@@ -595,7 +595,7 @@ export const RESOURCE_PAGES: ResourcePage[] = [
     id: "provider-partners",
     module: "合作管理",
     name: "合作药厂与业务授权",
-    description: "按药厂展示本服务商的合作状态、授权品种与内部使用范围（只读；合作与授权均由药厂控制）",
+    description: "按药厂展示本服务提供方的合作状态、授权品种与内部使用范围（只读；合作与授权均由药厂控制）",
     actions: acts("provider-partners", ["view"]),
     realms: ["TENANT"],
     tenantTypes: ["provider"],
@@ -622,7 +622,7 @@ export const RESOURCE_PAGES: ResourcePage[] = [
     id: "roles",
     module: "企业管理",
     name: "角色与数据范围",
-    description: "角色、页面权限、按钮权限与角色成员授权的唯一可编辑入口（服务商角色另含组织数据范围；药厂成员负责区域按成员配置、调岗不变；成员授予/回收在角色详情「已授权成员」页签）",
+    description: "角色、页面权限、按钮权限与角色成员授权的唯一可编辑入口（服务提供方角色另含组织数据范围；药厂成员负责区域按成员配置、调岗不变；成员授予/回收在角色详情「已授权成员」页签）",
     actions: acts("roles", ["view", "create", "edit", "delete", "export"]),
     realms: ["TENANT"],
   },
@@ -646,7 +646,7 @@ export const RESOURCE_PAGES: ResourcePage[] = [
     id: "org-structure",
     module: "企业管理",
     name: "组织架构",
-    description: "本企业多级部门树：部门维护、负责人设置、服务商部门业务承接范围与成员归属（组织只回答「这个人属于哪里」，不承载角色与权限）",
+    description: "本企业多级部门树：部门维护、负责人设置、服务提供方部门业务承接范围与成员归属（组织只回答「这个人属于哪里」，不承载角色与权限）",
     actions: acts("org-structure", ["view", "create", "edit", "delete"]),
     realms: ["TENANT"],
   },
@@ -706,7 +706,7 @@ export const RESOURCE_PAGES: ResourcePage[] = [
     module: "绩效管理",
     name: "团队工作质量评价",
     description:
-      "服务商给承接团队打绩效（阶段一，质量系数校验）；直达批次服务商一对一给专员打；药厂不可见",
+      "服务提供方给承接团队打绩效（阶段一，质量系数校验）；直达批次服务提供方一对一给专员打；药厂不可见",
     actions: acts("performance-team", ["view", "submit", "export"]),
     realms: ["TENANT"],
     tenantTypes: ["provider"],
@@ -735,7 +735,7 @@ export const RESOURCE_PAGES: ResourcePage[] = [
     module: "统计管理",
     name: "业务明细导出",
     description:
-      "按对账单与服务方生成业务明细导出报告：筛选统计口径、选择模板、单页预览并导出 PDF",
+      "按对账单与服务提供方生成业务明细导出报告：筛选统计口径、选择模板、单页预览并导出 PDF",
     actions: acts("biz-detail-export", ["view", "create", "export"]),
   },
   {
@@ -753,7 +753,7 @@ export const RESOURCE_PAGES: ResourcePage[] = [
     module: "扩展能力",
     name: "业务搭建中心",
     description:
-      "低代码搭建自定义业务场景：表单字段、审批流程、权限与接口联动配置，发布成可用的业务模块（药厂管理员/合规可用，服务商不可见）",
+      "低代码搭建自定义业务场景：表单字段、审批流程、权限与接口联动配置，发布成可用的业务模块（药厂管理员/合规可用，服务提供方不可见）",
     actions: acts("scenario-center", ["view", "create", "edit"]),
     realms: ["TENANT"],
     tenantTypes: ["pharma"],
@@ -763,7 +763,7 @@ export const RESOURCE_PAGES: ResourcePage[] = [
     module: "系统服务",
     name: "租户管理",
     description:
-      "软件服务方租户开户闭环：直接创建药厂/服务商租户并生成主企业码、首位管理员激活与租户生命周期管理（仅系统管理后台可见，软件服务方人员不进入租户内部配置）",
+      "软件服务方租户开户闭环：直接创建药厂/服务提供方租户并生成主企业码、首位管理员激活与租户生命周期管理（仅系统管理后台可见，软件服务方人员不进入租户内部配置）",
     actions: acts("tenant-management", ["view", "create", "edit", "approve"]),
     realms: ["PLATFORM"],
   },
@@ -811,7 +811,7 @@ export const SENSITIVE_FIELDS: SensitiveField[] = [
     key: "contact.info",
     name: "联系人信息",
     module: "企业用户",
-    description: "服务商/药厂联系人姓名与电话",
+    description: "服务提供方/药厂联系人姓名与电话",
     maskExample: "李* / 139****2210",
   },
   {
@@ -958,8 +958,8 @@ export const TENANT_ROLES: SysRole[] = [
   }),
   role({
     id: "role-provider-admin",
-    name: "服务商管理员",
-    description: "任务承接分配、合作信息查看、本服务商组织/用户/角色与数据范围（业务数据按当前服务药厂与已授权品种过滤）",
+    name: "服务提供方管理员",
+    description: "任务承接分配、合作信息查看、本服务提供方组织/用户/角色与数据范围（业务数据按当前服务药厂与已授权品种过滤）",
     kind: "preset",
     status: "enabled",
     realm: "TENANT",
@@ -1055,7 +1055,7 @@ export const seedCustomRoles: SysRole[] = [
     // 服务商按需以自定义角色承接业务主管/区域经理等岗位，不再有预置组长角色。
     id: "role-custom-biz-lead",
     name: "业务主管",
-    description: "本部门及以下任务的承接与分派、团队绩效查看（服务商自定义角色示例，可复制后按需调整）",
+    description: "本部门及以下任务的承接与分派、团队绩效查看（服务提供方自定义角色示例，可复制后按需调整）",
     kind: "custom",
     status: "enabled",
     realm: "TENANT",
@@ -1777,7 +1777,7 @@ export const seedAssignments: RoleAssignment[] = [
     grantedBy: "李晨",
     grantedAt: "2026-08-01 10:00",
     status: "active",
-    reason: "临时支援 · 服务商专员",
+    reason: "临时支援 · 服务提供方专员",
   },
   {
     // 待激活新成员（东方恒业）的生效授权
@@ -2008,13 +2008,13 @@ export const seedPermAudit: PermAuditEvent[] = [
     actor: "王敏",
     actorRole: "贝医系统管理员",
     org: "贝医信息科技",
-    target: "服务商 · 合作管理分组",
+    target: "服务提供方 · 合作管理分组",
     roleName: "贝医系统管理员",
     module: "菜单管理",
     action: "菜单排序",
     resource: "menus.edit",
     decision: "允许",
-    reason: "调整服务商侧目录排序",
+    reason: "调整服务提供方侧目录排序",
     beforeSummary: "排序权重：5",
     afterSummary: "排序权重：3",
     requestId: "req-9151002",
@@ -2034,7 +2034,7 @@ export const seedPermAudit: PermAuditEvent[] = [
     resource: "tenant.management",
     decision: "允许",
     reason: "TENANT_CREATED",
-    afterSummary: "推广服务商 · 首位管理员已创建待激活",
+    afterSummary: "推广服务提供方 · 首位管理员已创建待激活",
     requestId: "req-9121415",
     ip: "10.2.18.41",
     result: "成功",
@@ -2043,10 +2043,10 @@ export const seedPermAudit: PermAuditEvent[] = [
     id: "PE00079",
     time: "2026-08-25 18:04",
     actor: "陈伟",
-    actorRole: "服务商管理员",
+    actorRole: "服务提供方管理员",
     org: "东方恒业推广有限公司",
     target: "预算计划",
-    roleName: "服务商管理员",
+    roleName: "服务提供方管理员",
     module: "预算计划",
     action: "越权访问",
     resource: "budget-plan.view",
@@ -2152,7 +2152,7 @@ export const seedPermAudit: PermAuditEvent[] = [
     id: "PE00072",
     time: "2026-08-19 09:50",
     actor: "陈伟",
-    actorRole: "服务商管理员",
+    actorRole: "服务提供方管理员",
     org: "东方恒业推广有限公司",
     target: "孙丽 × 服务专员",
     roleName: "服务专员",
@@ -2443,7 +2443,7 @@ export function hasHighRiskGrant(
 export const ORG_TYPE_LABEL: Record<PermOrg["type"], string> = {
   platform: "软件服务方",
   pharma: "药厂",
-  provider: "服务商",
+  provider: "服务提供方",
   department: "部门",
 }
 
@@ -2671,7 +2671,7 @@ export function validateDeptParent(
   // 药厂/服务商企业根与部门均可挂下级部门（服务商多级部门树）；系统管理后台根也可挂
   const parentOk = isDeptParentType(parent.type) || parent.type === "platform"
   if (!parentOk) {
-    return { ok: false, error: "部门只能挂在药厂、服务商或部门下（跨企业不可移动）" }
+    return { ok: false, error: "部门只能挂在药厂、服务提供方或部门下（跨企业不可移动）" }
   }
   if (movingId) {
     const moving = orgs.find((o) => o.id === movingId)

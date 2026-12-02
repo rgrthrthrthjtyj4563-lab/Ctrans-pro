@@ -8,7 +8,6 @@ import {
   Megaphone,
   Search,
   Archive,
-  TriangleAlert,
   ChevronLeft,
   Presentation,
   type LucideIcon,
@@ -30,7 +29,7 @@ import { AuditLog } from "./pages/AuditLog"
 import { RepFilingManage } from "./pages/RepFilingManage"
 import { VendorAccessManage } from "./pages/VendorAccessManage"
 import { PharmaAccessTasks } from "./pages/vendor-access/PharmaAccessTasks"
-import { ProviderAdmissionGate, ProviderAdmissionNotice } from "./pages/vendor-access/ProviderAdmissionGate"
+import { ProviderStatusNotice } from "./components/ProviderCoopNotice"
 import { useProviderAdmission } from "./pages/vendor-access/providerAdmission"
 import { PharmaCooperation } from "./pages/PharmaCooperation"
 import { RoleManage } from "./pages/RoleManage"
@@ -38,7 +37,6 @@ import { RolePreview } from "./pages/RolePreview"
 import { ExecutionChainConfig } from "./pages/ExecutionChainConfig"
 import { MenuManage } from "./pages/MenuManage"
 import { PerformanceTeamQuality } from "./pages/PerformanceTeamQuality"
-import { PerformanceSpecialist } from "./pages/PerformanceSpecialist"
 import { PerformanceSettings } from "./pages/PerformanceSettings"
 import { PreviewBanner } from "./pages/permUi"
 import { BaiyeeAI } from "./pages/BaiyeeAI"
@@ -52,7 +50,8 @@ import { TenantManagement } from "./pages/TenantManagement"
 import { TenantPackageManagement } from "./pages/TenantPackageManagement"
 import { OrgStructure } from "./pages/OrgStructure"
 import { UserManage } from "./pages/UserManage"
-import { ProviderPartners } from "./pages/ProviderPartners"
+import { ProviderCooperation } from "./pages/provider-coop/ProviderCooperation"
+import { ProviderVarietyAuth } from "./pages/provider-coop/ProviderVarietyAuth"
 import { RepMaintenanceManage } from "./pages/RepMaintenanceManage"
 import { ContractManagement } from "./pages/ContractManagement"
 import { TalkScriptProvider } from "./context/TalkScriptContext"
@@ -69,6 +68,7 @@ import { NotifyChannelProvider, useNotifyChannel } from "./context/NotifyChannel
 import type { OutboundPush } from "./context/NotifyChannelContext"
 import { ToastContainer } from "./components/Toast"
 import type { ToastMessage } from "./components/Toast"
+import { FireworksOverlay } from "./components/FireworksOverlay"
 import { TaskDataProvider } from "./context/TaskDataContext"
 import { AcceptanceProvider } from "./context/AcceptanceContext"
 import { DisplayPreferenceProvider } from "./context/DisplayPreferenceContext"
@@ -81,12 +81,14 @@ import { buildNavGroups, seedMenuItems, workspaceOfPrincipal, type MenuSeedItem,
 import { AuthProvider, useAuth } from "./auth/AuthProvider"
 import { LoginPage } from "./auth/LoginPage"
 import { authGateway } from "./auth/mockGateway"
-import { DEMO_PASSWORD } from "./auth/authProfiles"
-import { PharmaGate } from "./auth/PharmaGate"
+import { DEMO_ACCOUNT_HINTS, DEMO_PASSWORD, type DemoAccountHint } from "./auth/authProfiles"
+import { resolveEnterpriseByCode } from "./data/tenantRegistry"
+import { providerDisplayText } from "./utils/providerTerminology"
 import { LoginBackdrop } from "./auth/LoginBackdrop"
 // import { EnterpriseSwitchGate } from "./auth/EnterpriseSwitchGate" // 2026-09-18 切换企业入口已砍，组件沉睡可回滚
-import { currentPharmaOf, principalWorkspaceName, type AuthPrincipal, type AuthSession, type ServingPharma, type TenantPrincipal } from "./auth/authTypes"
-import { useCooperationRevision, useServingScope } from "./hooks/useServingBizScope"
+import { currentPharmaOf, enterablePharma, principalWorkspaceName, type AuthPrincipal, type AuthSession } from "./auth/authTypes"
+import { PharmaScopedGuard, PharmaSelectModal, SidebarPharmaSwitcher, useServingPharmas } from "./components/PharmaScopedGuard"
+import { isProviderSession, needsPharmaScope } from "./components/pharmaSelectModel"
 import { usePharmaRegionScope } from "./hooks/usePharmaRegionScope"
 import type { MenuItem, NavFocus, NavigateFn, PageId } from "./types"
 
@@ -105,11 +107,11 @@ const pageLabels: Record<string, string> = {
   "variety-auth": "品种授权",
   "pharma-cooperation": "合作关系",
   "contract-management": "合同管理",
-  "provider-partners": "合作药厂与业务授权",
+  "provider-cooperation": "合作关系",
+  "provider-variety-auth": "品种授权",
   "rep-maintenance": "代表维护管理",
   "rep-filing": "服务人员备案",
-  "vendor-access": "服务商准入",
-  "vendor-access-records": "提交记录",
+  "vendor-access": "服务提供方准入",
   "business-switch": "药厂配置开关",
   "price-config": "价目表配置",
   "questionnaire-config": "问卷配置",
@@ -122,7 +124,6 @@ const pageLabels: Record<string, string> = {
   "platform-audit": "系统审计日志",
   "execution-chain": "执行链路配置",
   "performance-team": "团队工作质量评价",
-  "performance-specialist": "服务专员绩效",
   "performance-settings": "绩效设置",
   "biz-detail-export": "业务明细导出",
   "talk-script-variety": "话术管理",
@@ -144,19 +145,15 @@ const pageSections: Record<string, string> = {
   "budget-plan": "业务管理",
   analytics: "业务管理",
   "task-dispatch": "业务管理",
-  "performance-team": "业务管理",
-  "performance-specialist": "业务管理",
-  "performance-settings": "业务管理",
   doctors: "基础数据",
   varieties: "基础数据",
   "variety-auth": "合作与授权",
   "pharma-cooperation": "合作与授权",
+  "provider-cooperation": "合作与授权",
+  "provider-variety-auth": "合作与授权",
   "contract-management": "合作与授权",
-  "provider-partners": "合作管理",
-  "rep-maintenance": "合作管理",
   "rep-filing": "合作与授权",
   "vendor-access": "合作与授权",
-  "vendor-access-records": "合作管理",
   "business-switch": "基础数据",
   "price-config": "基础数据",
   "questionnaire-config": "基础数据",
@@ -552,52 +549,29 @@ function StubPage({
 
 // ─── Main App ─────────────────────────────────────────────────────────────────
 /**
- * 登录三步流：认证（密码/短信/扫码）→ 身份确认 → 服务专员选择服务药厂 → 业务壳。
- * Workbench 以 session.id 为 key —— 登出、换账号或切换服务药厂时整棵业务树
- * （含内存数据）重建；身份确认只置会话标记，不换发会话。
+ * 登录后直接进入本企业工作台（服务商登录与选药厂解耦 · 2026-12-01）：认证（密码/短信/扫码）
+ * → 业务壳；服务商不再经过「选择服务药厂」全屏门页，选药厂改由药厂业务页按需门禁
+ * （PharmaScopedGuard）与右上角「选择 / 切换服务药厂」入口触发。
+ * Workbench 以「登录身份键」为 key —— 登出、换账号时整棵业务树（含内存数据）重建；
+ * 选/切服务药厂只换发会话、不重建业务树（左侧导航与当前页保持，仅药厂业务页按所选药厂重置）。
  */
 
-/** 会话级 Toast：挂在 Workbench 外层，切换服务药厂重建业务树时提示不丢失 */
+/** 会话级 Toast：挂在 Workbench 外层，切换账号重建业务树时提示不丢失 */
 const SessionToastContext = createContext<(msg: Omit<ToastMessage, "id">) => void>(() => {})
 
 /**
- * 首门页实时化（P0-C）：门页停留期间，药厂侧暂停合作/撤销授权（含跨 tab 同步）
- * → 重拉名下服务药厂列表，禁用/警告状态即时刷新，不待下次登录。
+ * 业务树重建键：只随「权限域 × 自然人 × 工作空间」变化。
+ * 不能用 session.loginAt —— 选/切服务药厂换发的会话会重新打 loginAt，那会把业务树重挂、
+ * 当前页弹回首页（红线：不丢当前路由）。登出时 Workbench 本就卸载，重新登录必然是全新挂载；
+ * 单调序号只是防御：保证每次身份切换拿到的都是一个全新的 key。
  */
-function PharmaGateFirst({
-  session,
-  onEnter,
-  onChangeAccount,
-}: {
-  session: AuthSession;
-  onEnter: (pharmaId: string) => Promise<boolean>;
-  onChangeAccount: () => void;
-}) {
-  const revision = useCooperationRevision()
-  const [pharmas, setPharmas] = useState<ServingPharma[]>(session.pendingPharmas ?? [])
-  const principalUserId = session.principal.userId
-  const providerTenantId = session.principal.realm === "TENANT" ? session.principal.tenantId : null
-  useEffect(() => {
-    let alive = true
-    void (async () => {
-      if (!providerTenantId) return
-      const fresh = await authGateway.listServingPharmas(principalUserId, providerTenantId)
-      if (alive && Array.isArray(fresh) && fresh.length > 0) setPharmas(fresh)
-    })()
-    return () => {
-      alive = false
-    }
-  }, [revision, principalUserId, providerTenantId])
-  return (
-    <PharmaGate
-      principal={session.principal as TenantPrincipal}
-      pharmas={pharmas}
-      mode="first"
-      activationNotice={session.activationNotice}
-      onEnter={onEnter}
-      onChangeAccount={onChangeAccount}
-    />
-  )
+function useWorkbenchKey(session: AuthSession | null): string {
+  const identity = session
+    ? `${session.principal.realm}:${session.principal.userId}:${session.principal.workspaceId}`
+    : ""
+  const [tree, setTree] = useState({ identity, seq: 0 })
+  if (session && tree.identity !== identity) setTree({ identity, seq: tree.seq + 1 })
+  return `${tree.identity}#${tree.seq}`
 }
 
 export default function App() {
@@ -609,7 +583,8 @@ export default function App() {
 }
 
 function Root() {
-  const { session, setSession, signOut, restoreState, restoreNotice, dismissRestoreNotice } = useAuth()
+  const { session, restoreState, restoreNotice, dismissRestoreNotice } = useAuth()
+  const workbenchKey = useWorkbenchKey(session)
   const [toasts, setToasts] = useState<ToastMessage[]>([])
   const addToast = useCallback((msg: Omit<ToastMessage, "id">) => {
     const id = `root-toast-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`
@@ -619,16 +594,19 @@ function Root() {
     setToasts((prev) => prev.filter((t) => t.id !== id))
   }, [])
 
+  const [showActivationFireworks, setShowActivationFireworks] = useState(false)
+  const dismissFireworks = useCallback(() => setShowActivationFireworks(false), [])
+
   // 待激活账号首次登录：会话携带一次性 activationNotice，由业务壳层挂载时消费
   // （登录页组件在 setSession 后即卸载，toast 不能落在登录页自身）。
-  // 带待选药厂的会话走门页：激活欢迎由门页庆祝弹框独家承载，壳层不再弹 toast（避免双提示）。
+  // 登录解耦后服务商账号不再经过选药厂门页，首登激活同样在工作台弹一次欢迎提示。
   const activationNotifiedFor = useRef<string | null>(null)
   useEffect(() => {
     if (!session?.activationNotice) return
-    if (session.pendingPharmas && session.pendingPharmas.length > 0) return
     if (activationNotifiedFor.current === session.id) return
     activationNotifiedFor.current = session.id
     addToast({ type: "success", title: session.activationNotice })
+    setShowActivationFireworks(true)
   }, [session, addToast])
 
   // 默认登录自动进入（FR-03）：恢复成功后一次性 toast；登录页组件已卸载不承载提示
@@ -652,46 +630,20 @@ function Root() {
     content = (
       <LoginPage restoreNotice={restoreNotice} onDismissRestoreNotice={dismissRestoreNotice} />
     )
-  } else if (
-    session.pendingPharmas &&
-    session.pendingPharmas.length > 0 &&
-    session.principal.realm === "TENANT" &&
-    !session.principal.currentPharmaTenantId
-  ) {
-    content = (
-      <PharmaGateFirst
-        session={session}
-        onEnter={async (pharmaId) => {
-          const result = await authGateway.chooseServingPharma({
-            userId: session.principal.userId,
-            pharmaId,
-            // 基于当前会话主体叠加服务药厂字段（不重新解析，角色不回退默认主角色）
-            principal: session.principal,
-            method: session.method,
-            qrSource: session.qrSource,
-          })
-          if (result.ok) {
-            setSession(result.session)
-            return true
-          }
-          addToast({ type: "error", title: "进入失败", description: result.failure.message })
-          return false
-        }}
-        onChangeAccount={() => void signOut()}
-      />
-    )
   } else {
-    content = <Workbench key={session.id} principal={session.principal} />
+    // 登录成功即进入本企业工作台：服务商不再有全屏选药厂门页，选药厂在药厂业务页按需触发
+    content = <Workbench key={workbenchKey} principal={session.principal} />
   }
 
   return (
     <SessionToastContext.Provider value={addToast}>
-      {/* 消息中心挂 Root 层：跨账号切换存活（Workbench key=session.id 会整体重挂，
+      {/* 消息中心挂 Root 层：跨账号切换存活（Workbench 按登录身份键整体重挂，
           放 Workbench 内会把事件生成的消息在「切换账号→收件人查看」演示链路上清掉） */}
       <MessageCenterProvider>
         {/* 通知渠道层（跨平台投递）：订阅站内信 push 做 fan-out，故必须包在消息中心之内 */}
         <NotifyChannelProvider principal={session?.principal ?? null}>{content}</NotifyChannelProvider>
       </MessageCenterProvider>
+      {showActivationFireworks && <FireworksOverlay onDone={dismissFireworks} />}
       <ToastContainer messages={toasts} onDismiss={dismissToast} />
     </SessionToastContext.Provider>
   )
@@ -794,7 +746,15 @@ function AppShell() {
   /** 新手引导「业务启动步骤」：胶囊入口（AppShell）+ 工作台欢迎卡 + 右侧抽屉，仅药厂会话暴露；完成态按各板块数据现查现算 */
   const startupGuide = useStartupGuide(principal)
   /** 两域统一显示量：角色名（多角色并集展示）/ 工作空间名 / 当前服务药厂 / 组织标签 / 数据范围摘要 */
-  const principalRole = principal.realm === "PLATFORM" ? principal.platformRoleName : principal.roleNames.join(" + ")
+  const isProviderDemo = principal.realm === "TENANT" && principal.tenantKind === "provider" &&
+    DEMO_ACCOUNT_HINTS.some((hint) => hint.group === "provider" && hint.userId === principal.userId)
+  const principalRole = principal.realm === "PLATFORM"
+    ? principal.platformRoleName
+    : principal.roleIds.includes("role-provider-admin")
+      ? "服务提供方管理员"
+      : isProviderDemo
+        ? "服务提供方"
+        : providerDisplayText(principal.roleNames.join(" + "))
   /**
    * 身份行（2026-09-18 拍板：角色+企业，岗位不上身份展示位）：
    * 租户域=角色并集 · 企业名（如「企业管理员 · 百益制药」）；
@@ -858,6 +818,26 @@ function AppShell() {
     () => buildNavGroups(roleVisibleMenuItems),
     [roleVisibleMenuItems],
   )
+  /**
+   * 服务商工作空间菜单按身份固定（2026-12-01 服务商菜单统一规范）：
+   * 所有能登录的服务商账号看到同一套菜单（menus.ts 中 workspace=provider/any 的菜单项），
+   * 角色只决定页面内的操作权限 can(page, action)，不再按角色 pagePerms 裁剪菜单。
+   *  - 合作关系 / 品种授权是药厂控制数据的只读页，代表维护管理未在冻结区 RESOURCE_PAGES 登记，
+   *    三者都没有角色 view 权限可依；
+   *  - 药厂与系统管理后台仍按「工作空间 ∧ 角色 pagePerms」判定，规则不变。
+   */
+  const fixedProviderMenu = isProviderSession(principal)
+  /** 服务商固定菜单内的页面 id：菜单上有的页面即可进入，其余页面仍走角色 view 权限 */
+  const providerMenuPageIds = useMemo(
+    () =>
+      new Set<string>(
+        fixedProviderMenu
+          ? roleVisibleMenuItems.flatMap((m) => (m.type === "page" && m.pageId ? [m.pageId] : []))
+          : [],
+      ),
+    [fixedProviderMenu, roleVisibleMenuItems],
+  )
+  const canOpenPage = (page: string) => visiblePages.has(page) || providerMenuPageIds.has(page)
   const [expandedGroups, setExpandedGroups] = useState<Set<string>>(
     () => new Set(seedMenuItems().filter((m) => m.type === "group").map((m) => m.id)),
   )
@@ -875,27 +855,51 @@ function AppShell() {
   const [fullMobileDemoShown, setFullMobileDemoShown] = useState(false)
   const fullMobileDemoCloseTimer = useRef<number | null>(null)
 
-  // 合作状态实时订阅（用于顶栏下方常驻「已暂停 / 已终止」提示横幅，药厂侧变更即时生效）
-  const servingScope = useServingScope()
   // 服务商准入状态（《准入管理》：建号 ≠ 可用）——未准入时业务页拦截 + 常驻横幅；准入通过自动解除
   const providerAdmission = useProviderAdmission(principal, currentPage)
   // Toast 容器已上移到 Root（SessionToastContext），AppShell 不再自带
   const [switchingAccount, setSwitchingAccount] = useState<string | null>(null)
-  // 切换服务药厂（免重新认证）：浮层选药厂 → 网关换发会话 → 业务树重建、数据重置
+  // 选择 / 切换服务药厂（免重新认证）：药厂业务页按需门禁或右上角浮层选药厂 → 网关换发会话
+  // → 业务树不重建（左侧导航与当前页保持），药厂业务页按所选药厂重置取数。
+  // 登录解耦（2026-12-01）：未选过药厂时入口同样可用（「选择服务药厂」），不再要求已有当前药厂。
   const [pharmaSwitchOpen, setPharmaSwitchOpen] = useState(false)
-  const [switchPharmas, setSwitchPharmas] = useState<ServingPharma[] | null>(null)
-  const openPharmaSwitch = useCallback(async () => {
-    if (!servingPharma?.name) return
+  // 名下服务药厂实时清单：合作 / 品种授权 / 成员范围变化（含跨标签页）即重算，浮层开启期间保持最新
+  const servingPharmas = useServingPharmas(principal)
+  const enterablePharmas = useMemo(
+    () => (servingPharmas ?? []).filter((p) => enterablePharma(p)),
+    [servingPharmas],
+  )
+  // 多药厂与单药厂统一默认进入顺序 1 的药厂（静默换发会话，不弹提示，无需中间提示板块）
+  const defaultPharmaTriedRef = useRef<string | null>(null)
+  useEffect(() => {
+    if (!session || !isProviderSession(principal)) return
+    if (enterablePharmas.length === 0) return
+    const currentId = principal.realm === "TENANT" ? principal.currentPharmaTenantId : undefined
+    if (currentId && enterablePharmas.some((p) => p.id === currentId)) return
+    const firstPharma = enterablePharmas[0]
+    const tryKey = `${session.id}:${principal.userId}:${firstPharma.id}`
+    if (defaultPharmaTriedRef.current === tryKey) return
+    defaultPharmaTriedRef.current = tryKey
+    void authGateway
+      .chooseServingPharma({
+        userId: session.principal.userId,
+        pharmaId: firstPharma.id,
+        principal: session.principal,
+        method: session.method,
+        qrSource: session.qrSource,
+      })
+      .then((res) => {
+        if (res.ok) setSession(res.session)
+      })
+  }, [session, principal, enterablePharmas, setSession])
+  const openPharmaSwitch = useCallback(() => {
     setShowUserMenu(false)
-    setSwitchPharmas(null)
     setPharmaSwitchOpen(true)
-    if (principal.realm === "TENANT") {
-      setSwitchPharmas(await authGateway.listServingPharmas(principal.userId, principal.tenantId))
-    }
-  }, [principal.userId, servingPharma?.name])
+  }, [])
   const handleSwitchPharma = useCallback(
     async (pharmaId: string) => {
       if (!session) return false
+      const wasSelected = session.principal.realm === "TENANT" && Boolean(session.principal.currentPharmaTenantId)
       const result = await authGateway.chooseServingPharma({
         userId: session.principal.userId,
         pharmaId,
@@ -907,26 +911,34 @@ function AppShell() {
       if (result.ok) {
         setPharmaSwitchOpen(false)
         setSession(result.session)
+        const pharmaName =
+          result.session.principal.realm === "TENANT" ? result.session.principal.currentPharmaName : undefined
         addToast({
           type: "success",
-          title: `已切换至${result.session.principal.realm === "TENANT" ? result.session.principal.currentPharmaName : ""}`,
+          title: wasSelected ? `已切换至${pharmaName ?? ""}` : `已选择${pharmaName ?? ""}为服务药厂`,
           description: "业务数据已按所选药厂刷新，所属企业与人员身份不变。",
         })
         return true
       }
-      addToast({ type: "error", title: "切换失败", description: result.failure.message })
+      addToast({ type: "error", title: wasSelected ? "切换失败" : "选择失败", description: result.failure.message })
       return false
     },
     [session, setSession, addToast],
   )
   // 演示环境一键切换角色：复用密码登录网关换发新会话；
-  // session.id 变化使 Workbench 整树重建，自动回到新角色工作台（数据重置为种子态）
+  // 登录身份键变化使 Workbench 整树重建，自动回到新角色工作台（数据重置为种子态）
   const switchAccount = useCallback(
-    async (account: string) => {
-      setSwitchingAccount(account)
+    async (hint: DemoAccountHint) => {
+      const enterprise = resolveEnterpriseByCode(hint.enterpriseCode)
+      if (!enterprise) {
+        addToast({ type: "error", title: "切换失败", description: "当前无法进入该演示账号的工作空间。" })
+        return
+      }
+      setSwitchingAccount(hint.account)
       const result = await authGateway.loginPassword({
-        account,
+        account: hint.account,
         password: DEMO_PASSWORD,
+        workspaceId: enterprise.enterpriseId,
       })
       setSwitchingAccount(null)
       if (!result.ok) {
@@ -949,7 +961,7 @@ function AppShell() {
 
   const navigate: NavigateFn = (page, focus) => {
     const controlled = RESOURCE_PAGES.some((p) => p.id === page)
-    if (controlled && page !== "dashboard" && !visiblePages.has(page)) {
+    if (controlled && page !== "dashboard" && !canOpenPage(page)) {
       logAudit({
         module: pageLabels[page] || page,
         action: "越权访问",
@@ -988,18 +1000,24 @@ function AppShell() {
   }
 
   function renderPage() {
-    // 未准入的服务商：业务页（工作台/任务执行/医院拜访/绩效/导出）替换为准入引导或拦截面板
-    const gatedAdmission = providerAdmission.gated ? providerAdmission.state : null
-    if (gatedAdmission) {
-      return (
-        <ProviderAdmissionGate
-          page={currentPage}
-          state={gatedAdmission}
-          tenantName={principal.realm === "TENANT" ? principal.tenantName : ""}
-          onNavigate={navigate}
-        />
-      )
-    }
+    const content = renderCurrentPage()
+    // 服务商药厂业务页：按需选厂门禁（登录解耦 2026-12-01）——未选服务药厂时在页内选厂并停留在本页，
+    // 已选则顶部显示当前服务药厂；左侧导航、工作台首页与企业管理等本企业页面不受拦截
+    if (!needsPharmaScope(principal, currentPage)) return content
+    return (
+      <PharmaScopedGuard
+        page={currentPage}
+        onSelectPharma={handleSwitchPharma}
+        onOpenSwitch={openPharmaSwitch}
+        onNavigate={navigate}
+        canOpenAccess={canOpenPage("vendor-access")}
+      >
+        {content}
+      </PharmaScopedGuard>
+    )
+  }
+
+  function renderCurrentPage() {
     switch (currentPage) {
       case "dashboard":
         return (
@@ -1071,8 +1089,12 @@ function AppShell() {
         return (
           <ContractManagement addToast={addToast} navigate={navigate} navFocus={navFocus} />
         )
-      case "provider-partners":
-        return <ProviderPartners addToast={addToast} />
+      case "provider-cooperation":
+        // 服务商工作空间「合作与授权 › 合作关系」：药厂同名页的只读版（合作状态由药厂控制）
+        return <ProviderCooperation />
+      case "provider-variety-auth":
+        // 服务商工作空间「合作与授权 › 品种授权」：药厂同名页的只读版（授权由药厂控制）
+        return <ProviderVarietyAuth />
       case "rep-maintenance":
         return <RepMaintenanceManage addToast={addToast} />
       case "price-config":
@@ -1094,21 +1116,11 @@ function AppShell() {
       case "rep-filing":
         return <RepFilingManage addToast={addToast} currentRole={currentRole ?? undefined} />
       case "vendor-access":
-        // 药厂工作空间＝准入任务列表（发起/准入码/审核）；服务商工作空间＝领取与提交
+        // 药厂工作空间＝发起准入任务/审核（PharmaAccessTasks）；服务商工作空间＝输入准入码、提交材料
         if (principal.realm === "TENANT" && principal.tenantKind === "pharma") {
           return <PharmaAccessTasks addToast={addToast} navigate={navigate} />
         }
-        return (
-          <VendorAccessManage addToast={addToast} currentRole={currentRole ?? undefined} navigate={navigate} />
-        )
-      case "vendor-access-records":
-        return (
-          <VendorAccessManage
-            addToast={addToast}
-            currentRole={currentRole ?? undefined}
-            view="records"
-          />
-        )
+        return <VendorAccessManage addToast={addToast} currentRole={currentRole ?? undefined} navigate={navigate} />
       case "roles":
         return <RoleManage addToast={addToast} navigate={navigate} menuItems={menuItems} />
       case "role-preview":
@@ -1123,8 +1135,6 @@ function AppShell() {
         )
       case "performance-team":
         return <PerformanceTeamQuality addToast={addToast} />
-      case "performance-specialist":
-        return <PerformanceSpecialist addToast={addToast} />
       case "performance-settings":
         return <PerformanceSettings addToast={addToast} operator={principal.name} />
       case "business-switch":
@@ -1194,17 +1204,13 @@ function AppShell() {
 
   const breadcrumb = (() => {
     const meta = menuMetaByPage.get(currentPage)
-    return [
-      meta?.section || pageSections[currentPage],
-      meta?.name || pageLabels[currentPage],
-    ].filter(Boolean)
+    // 有菜单项的页面以菜单所属目录为准；服务商一级菜单不带目录前缀（不回落 pageSections 的药厂目录名）
+    const section = meta?.section || (fixedProviderMenu && meta ? "" : pageSections[currentPage])
+    return [section, meta?.name || pageLabels[currentPage]].filter(Boolean)
   })()
 
-  // 代表维护管理复用服务商「合作管理」的角色可见性（不修改冻结区 permissions.ts）
-  const canSeeNavPage = (id: string) =>
-    id === "rep-maintenance"
-      ? visiblePages.has("vendor-access") || visiblePages.has("provider-partners")
-      : visiblePages.has(id)
+  // 菜单可见 = 页面可进入：服务商工作空间按固定菜单，其余身份按角色 view 权限（见 canOpenPage）
+  const canSeeNavPage = canOpenPage
 
   const visibleNavGroups = navGroups
     .map((group) => ({
@@ -1233,12 +1239,12 @@ function AppShell() {
     if (
       controlled &&
       currentPage !== "dashboard" &&
-      !visiblePages.has(currentPage)
+      !canOpenPage(currentPage)
     ) {
       // 系统管理后台无工作台首页：越权/不可见页兜底回各自域的首页
       setCurrentPage(homePageOf(principal))
     }
-  }, [visiblePages, currentPage, principal])
+  }, [visiblePages, currentPage, principal, providerMenuPageIds])
 
   const previewOrgName = preview
     ? (orgs.find((o) => o.id === preview.orgId)?.name ?? "")
@@ -1429,45 +1435,51 @@ function AppShell() {
             )}
           </button>
 
-          {/* Bottom: user */}
+          {/* Bottom: 服务商会话常驻「当前服务药厂 / 选择服务药厂」切换卡；其余会话保留同步状态 */}
           <div
             style={{
               borderTop: "1px solid var(--color-sidebar-divider)",
-              padding: sidebarCollapsed ? "12px 8px" : "12px 12px",
+              padding: sidebarCollapsed ? "10px 8px" : "12px 12px",
               flexShrink: 0,
             }}
           >
-            {/* Sync status */}
-            {!sidebarCollapsed && (
-              <div
-                style={{
-                  display: "flex",
-                  alignItems: "center",
-                  gap: 6,
-                  marginBottom: 10,
-                  padding: "4px 8px",
-                  borderRadius: "4px",
-                  background:
-                    "color-mix(in srgb, var(--color-sidebar-accent) 6%, transparent)",
-                }}
-              >
-                <span
+            {isProviderSession(principal) ? (
+              <SidebarPharmaSwitcher
+                principal={principal}
+                pharmas={servingPharmas}
+                collapsed={sidebarCollapsed}
+                onOpenSwitch={openPharmaSwitch}
+              />
+            ) : (
+              !sidebarCollapsed && (
+                <div
                   style={{
-                    width: 6,
-                    height: 6,
-                    borderRadius: "50%",
-                    background: "var(--color-sidebar-accent)",
-                    boxShadow:
-                      "0 0 6px color-mix(in srgb, var(--color-sidebar-accent) 60%, transparent)",
-                    flexShrink: 0,
+                    display: "flex",
+                    alignItems: "center",
+                    gap: 6,
+                    padding: "4px 8px",
+                    borderRadius: "4px",
+                    background:
+                      "color-mix(in srgb, var(--color-sidebar-accent) 6%, transparent)",
                   }}
-                />
-                <span style={{ fontSize: "var(--fs-11)", color: "#4B5563" }}>
-                  数据已同步 · 09:30
-                </span>
-              </div>
+                >
+                  <span
+                    style={{
+                      width: 6,
+                      height: 6,
+                      borderRadius: "50%",
+                      background: "var(--color-sidebar-accent)",
+                      boxShadow:
+                        "0 0 6px color-mix(in srgb, var(--color-sidebar-accent) 60%, transparent)",
+                      flexShrink: 0,
+                    }}
+                  />
+                  <span style={{ fontSize: "var(--fs-11)", color: "#4B5563" }}>
+                    数据已同步 · 09:30
+                  </span>
+                </div>
+              )
             )}
-
           </div>
         </aside>
       )}
@@ -1757,7 +1769,7 @@ function AppShell() {
             </button>
 
             {/* Enterprise + role pill 已砍（2026-09-18）：工作空间/身份/服务药厂信息
-                与个人中心触发器、弹层重复；当前服务药厂看弹层或各工作台页头 */}
+                与个人中心触发器、弹层重复；当前服务药厂看弹层或药厂业务页顶部上下文条 */}
 
             {/* 个人中心：顶栏用户菜单（触发器+高保真弹层，样式见 components/UserMenu.css） */}
             <UserMenu
@@ -1767,17 +1779,14 @@ function AppShell() {
               servingPharmaName={servingPharma?.name}
               open={showUserMenu}
               onToggle={() => setShowUserMenu((v) => !v)}
-              canSwitchPharma={
-                !!servingPharma &&
-                principal.realm === "TENANT" &&
-                principal.tenantKind === "provider"
-              }
-              onSwitchPharma={() => void openPharmaSwitch()}
+              // 服务药厂切换主入口已收口至左侧导航左下角切换卡，个人中心仅做身份展示不再重复放按钮
+              canSwitchPharma={false}
+              onSwitchPharma={openPharmaSwitch}
               onOpenRepMobileDemo={openMobileDemo}
               onOpenFullMobileDemo={openFullMobileDemo}
               fullMobileDemoActive={fullMobileDemoOpen || mobileDemoOpen}
               switchingAccount={switchingAccount}
-              onSwitchAccount={(account) => void switchAccount(account)}
+              onSwitchAccount={(hint) => void switchAccount(hint)}
               onSignOut={() => {
                 setShowUserMenu(false)
                 void signOut()
@@ -1801,58 +1810,18 @@ function AppShell() {
           />
         )}
 
-        {/* 服务商合作状态常驻横幅：已暂停（黄色·仅收尾） / 已终止（灰色·只读归档），合作中不显示 */}
-        {!isBaiyeeAI &&
-          servingScope.isProviderSession &&
-          servingScope.scope &&
-          servingScope.cooperationStatus !== "active" && (
-            <div
-              role="status"
-              aria-live="polite"
-              style={{
-                display: "flex",
-                alignItems: "center",
-                gap: 8,
-                padding: viewport.isNarrow ? "8px 12px" : "9px 20px",
-                fontSize: 13,
-                lineHeight: 1.5,
-                flexShrink: 0,
-                ...(servingScope.cooperationStatus === "paused"
-                  ? {
-                      background: "#FFFBEB",
-                      borderBottom: "1px solid #FDE68A",
-                      color: "#92400E",
-                    }
-                  : {
-                      background: "#F1F5F9",
-                      borderBottom: "1px solid #CBD5E1",
-                      color: "#334155",
-                    }),
-              }}
-            >
-              {servingScope.cooperationStatus === "paused" ? (
-                <TriangleAlert size={15} style={{ flexShrink: 0, color: "#D97706" }} aria-hidden />
-              ) : (
-                <Archive size={15} style={{ flexShrink: 0, color: "#475569" }} aria-hidden />
-              )}
-              <span>
-                {servingScope.cooperationStatus === "paused"
-                  ? `当前服务药厂「${servingScope.scope.pharmaName}」合作已暂停${servingScope.cooperationReason ? `（${servingScope.cooperationReason}）` : ""}：禁止承接新任务与新增拜访，在途任务可正常推进收尾与结算，历史数据可正常查阅导出。`
-                  : `当前服务药厂「${servingScope.scope.pharmaName}」合作已终止${servingScope.cooperationReason ? `（${servingScope.cooperationReason}）` : ""}：当前为只读归档模式，仅支持查阅与导出历史业务数据，所有业务写操作已禁用。`}
-              </span>
-            </div>
-          )}
-
-        {/* 服务商未准入常驻横幅（《准入管理》：未准入不得承接业务）；落地引导页自带说明，不再重复 */}
-        {!isBaiyeeAI &&
-          providerAdmission.blocked &&
-          providerAdmission.state &&
-          currentPage !== "dashboard" && (
-            <ProviderAdmissionNotice
-              state={providerAdmission.state}
-              onGoAccess={() => navigate("vendor-access")}
-            />
-          )}
+        {/* 服务商合作状态悬浮提醒卡（没准入 / 准入审核中 / 当前药厂已停止合作；正常合作中不打扰） */}
+        {!isBaiyeeAI && (
+          <ProviderStatusNotice
+            principal={principal}
+            pharmas={servingPharmas}
+            admissionState={providerAdmission.state}
+            currentPage={currentPage}
+            canOpenAccess={canOpenPage("vendor-access")}
+            canOpenTasks={visiblePages.has("task-dispatch")}
+            onNavigate={navigate}
+          />
+        )}
 
         {/* Page content */}
         <main
@@ -1911,41 +1880,16 @@ function AppShell() {
         </div>
       )}
 
-      {/* 切换服务药厂浮层（免重新认证；确认后换发会话整树重建） */}
-      {pharmaSwitchOpen && (
-        <div
-          style={{
-            position: "fixed",
-            inset: 0,
-            zIndex: 1400,
-            background: "var(--color-canvas)",
-            overflow: "auto",
-          }}
-        >
-          {switchPharmas && principal.realm === "TENANT" ? (
-            <PharmaGate
-              principal={principal}
-              pharmas={switchPharmas}
-              mode="switch"
-              onEnter={handleSwitchPharma}
-              onClose={() => setPharmaSwitchOpen(false)}
-            />
-          ) : (
-            <div
-              style={{
-                minHeight: "100vh",
-                display: "flex",
-                alignItems: "center",
-                justifyContent: "center",
-                color: "var(--color-text-2)",
-                fontSize: "var(--fs-14)",
-              }}
-            >
-              正在加载服务药厂…
-            </div>
-          )}
-        </div>
-      )}
+      {/* 选择 / 切换服务药厂极简弹窗（只展示合作药厂 + 合作状态，一步点击直达，当前页保持） */}
+      <PharmaSelectModal
+        open={pharmaSwitchOpen}
+        principal={principal}
+        pharmas={servingPharmas ?? []}
+        canOpenAccess={canOpenPage("vendor-access")}
+        onSelect={handleSwitchPharma}
+        onNavigateAccess={() => navigate("vendor-access")}
+        onClose={() => setPharmaSwitchOpen(false)}
+      />
 
       {/* 切换企业浮层已砍（2026-09-18）：入口与接线移除，EnterpriseSwitchGate 组件保留沉睡 */}
 

@@ -14,13 +14,12 @@ import { useCooperationRevision } from '../../hooks/useServingBizScope';
  * - 未建立合作：既无合作关系，也无在途任务。
  */
 
-/** 未准入时被拦截的服务商业务页；准入任务、提交记录与企业管理不受影响 */
+/** 未准入时被拦截的服务商业务页；服务商准入、合作与授权（只读）与企业管理不受影响 */
 export const ADMISSION_GATED_PAGES: ReadonlySet<PageId> = new Set<PageId>([
   'dashboard',
   'task-dispatch',
   'hospital-visits',
   'performance-team',
-  'performance-specialist',
   'performance-settings',
   'biz-detail-export',
 ]);
@@ -31,7 +30,6 @@ export const ADMISSION_GATED_PAGE_LABELS: Partial<Record<PageId, string>> = {
   'task-dispatch': '任务执行',
   'hospital-visits': '医院拜访',
   'performance-team': '团队工作质量评价',
-  'performance-specialist': '服务专员绩效',
   'performance-settings': '绩效设置',
   'biz-detail-export': '业务明细导出',
 };
@@ -82,11 +80,13 @@ export function useProviderAdmission(principal: AuthPrincipal, currentPage: Page
   const providerTenantId =
     principal.realm === 'TENANT' && principal.tenantKind === 'provider' ? principal.tenantId : null;
   return useMemo(() => {
-    // 合作数据修订号进入依赖：准入通过或外部建联建立合作关系后立即解除拦截
+    // 合作数据修订号进入依赖：准入通过或外部建联建立合作关系后立即刷新合作概况提醒
     void coopRev;
     const state = providerTenantId ? providerAdmissionStateOf(providerTenantId, records) : null;
     const blocked = Boolean(providerTenantId && state && state.phase !== 'admitted');
-    return { blocked, state, gated: blocked && ADMISSION_GATED_PAGES.has(currentPage) };
+    // 2026-12-01 登录解耦与合作关系变化改版：服务商登录直接进入本企业工作台，
+    // 药厂业务页统一由 PharmaScopedGuard 空态承接，不再由旧版全页门禁双重拦截
+    return { blocked, state, gated: false };
   }, [providerTenantId, records, coopRev, currentPage]);
 }
 

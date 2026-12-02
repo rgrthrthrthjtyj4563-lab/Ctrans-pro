@@ -8,42 +8,35 @@ import {
   splitSwitchKey,
   getRule,
   type SwitchConfig,
-  type SwitchProviderRef,
   type SwitchRule,
 } from "../../data/pharmaSwitchRules"
 
 function ChangeList({
   live,
   drafts,
-  providers,
   resolveBase,
 }: {
   live: SwitchConfig
   drafts: SwitchConfig
-  providers: SwitchProviderRef[]
   resolveBase: (scene: string, name: string, next: SwitchRule) => SwitchRule
 }) {
-  const ownerLabel = (ownerKey: string) =>
-    ownerKey === "unified"
-      ? "药厂统一"
-      : providers.find((p) => p.id === ownerKey)?.name ?? ownerKey
   return (
     <div className="pcs-diff-table">
       <div className="pcs-diff-head">
-        <span>范围 / 规则</span>
+        <span>场景 / 规则</span>
         <span>当前生效</span>
         <span>拟发布配置</span>
         <span>处理结果</span>
       </div>
       {Object.entries(drafts).map(([key, next]) => {
-        const { ownerKey, scene, ruleName } = splitSwitchKey(key)
+        const { scene, ruleName } = splitSwitchKey(key)
         const base = resolveBase(scene, ruleName, next)
-        const previous = getRule(live, ownerKey, scene, base)
+        const previous = getRule(live, scene, base)
         return (
           <div className="pcs-diff-row" key={key}>
             <span>
-              <strong>{ownerLabel(ownerKey)}</strong>
-              <small>{scene} · {ruleName}</small>
+              <strong>{scene}</strong>
+              <small>{ruleName}</small>
             </span>
             <span>
               {previous.value}
@@ -69,9 +62,11 @@ interface Props {
   mode: "publish" | "diff"
   live: SwitchConfig
   drafts: SwitchConfig
-  providers: SwitchProviderRef[]
   conflicts: string[]
+  /** 当前生效版本号 */
   version: number
+  /** 本次发布将生成的版本号（生效版本切到旧版后，新版本号不与已有版本重复） */
+  nextVersion: number
   draftCount: number
   resolveBase: (scene: string, name: string, next: SwitchRule) => SwitchRule
   onClose: () => void
@@ -83,9 +78,9 @@ export function PublishDialog({
   mode,
   live,
   drafts,
-  providers,
   conflicts,
   version,
+  nextVersion,
   draftCount,
   resolveBase,
   onClose,
@@ -103,8 +98,8 @@ export function PublishDialog({
         <>
           <Button variant="outline" onClick={onClose}>返回修改</Button>
           {isPublish ? (
-            <Button variant="primary" disabled={!draftCount || conflicts.length > 0} onClick={onConfirmPublish}>
-              确认发布 V{version + 1}
+              <Button variant="primary" disabled={!draftCount || conflicts.length > 0} onClick={onConfirmPublish}>
+              确认发布 V{nextVersion}
             </Button>
           ) : (
             <Button variant="primary" disabled={!draftCount || conflicts.length > 0} onClick={onGoPublish}>
@@ -115,9 +110,9 @@ export function PublishDialog({
       }
     >
       <div style={{ fontSize: "var(--fs-12)", color: "var(--color-text-2)", marginTop: -6, marginBottom: 14 }}>
-        {draftCount}项修改 · 当前V{version} → 新版本V{version + 1}
+        {draftCount}项修改 · 当前V{version} → 新版本V{nextVersion}
       </div>
-      <ChangeList live={live} drafts={drafts} providers={providers} resolveBase={resolveBase} />
+      <ChangeList live={live} drafts={drafts} resolveBase={resolveBase} />
       <div className="pcs-release-note">
         生效方式：发布后立即生效。仅影响新业务，已开始、已提交的记录不变。本次发布保存在当前浏览器的原型数据中。
       </div>
@@ -129,7 +124,7 @@ export function PublishDialog({
       ) : (
         <div className="pcs-validation-ok" style={{ marginTop: 10 }}>
           <Check size={18} />
-          冲突校验通过（服务商次数上限、时长上下限、结算申请窗口），可发布。
+          冲突校验通过（时长上下限、结算申请窗口），可发布。
         </div>
       )}
     </Modal>

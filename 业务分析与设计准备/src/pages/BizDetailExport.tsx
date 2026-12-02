@@ -557,10 +557,10 @@ export function BizDetailExport({ addToast }: Props) {
   // 文案按当前身份域取值（不再用旧角色名称字符串）；服务商侧按当前服务药厂过滤口径提示
   const isProviderSide = principal.realm === 'TENANT' && principal.tenantKind === 'provider';
   const roleIntro = isProviderSide
-    ? `按对账单与服务方生成业务明细导出报告：数据已按当前会话服务药厂（${principal.currentPharmaName ?? '未选择'}）与已授权品种过滤。`
+    ? `按对账单与服务提供方生成业务明细导出报告：数据已按当前会话服务药厂（${principal.currentPharmaName ?? '未选择'}）与已授权品种过滤。`
     : principal.realm === 'TENANT' && principal.tenantKind === 'pharma'
-      ? `按对账单与服务方生成业务明细导出报告：数据已按本厂（${principal.tenantName}）业务范围过滤。`
-      : '按对账单与服务方生成业务明细导出报告：筛选统计口径、选择模板、单页预览并导出 A4 报告。';
+      ? `按对账单与服务提供方生成业务明细导出报告：数据已按本厂（${principal.tenantName}）业务范围过滤。`
+      : '按对账单与服务提供方生成业务明细导出报告：筛选统计口径、选择模板、单页预览并导出 A4 报告。';
 
   // 业务类型卡片：数量与金额从会话内真实明细（拜访 + 任务服务项目）按向导所选口径统计
   const bizTypes = useMemo<BizType[]>(() => {
@@ -1020,7 +1020,7 @@ export function BizDetailExport({ addToast }: Props) {
                         </td>
                         <td style={TD}>
                           {r.provider === '全部授权服务提供方' ? (
-                            <span style={{ color: '#9CA3AF' }}>—（跨服务方）</span>
+                            <span style={{ color: '#9CA3AF' }}>—（跨服务提供方）</span>
                           ) : (
                             r.provider
                           )}
@@ -1092,7 +1092,7 @@ export function BizDetailExport({ addToast }: Props) {
       <>
         <PageHeader
           title="创建业务明细导出报告"
-          description="按对账单与服务方确认统计口径，选择模板后生成 A4 单页导出报告。"
+          description="按对账单与服务提供方确认统计口径，选择模板后生成 A4 单页导出报告。"
           actions={
             <Button variant="ghost" size="md" icon={<ArrowLeft size={14} />} onClick={backToList}>
               返回列表
@@ -1896,7 +1896,7 @@ export function BizDetailExport({ addToast }: Props) {
               </div>
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
                 <div style={{ background: '#fff', border: '1px solid var(--color-border)', borderRadius: 6, padding: 12 }}>
-                  <span style={{ display: 'block', fontSize: 'var(--fs-12)', color: '#9CA3AF' }}>结算单金额（服务方申报）</span>
+                  <span style={{ display: 'block', fontSize: 'var(--fs-12)', color: '#9CA3AF' }}>结算单金额（服务提供方申报）</span>
                   <span style={{ display: 'block', fontSize: 'var(--fs-18)', fontWeight: 700, marginTop: 4, fontFamily: 'var(--font-mono)' }}>
                     {formatCNY(detailReport.declaredAmount)}
                   </span>

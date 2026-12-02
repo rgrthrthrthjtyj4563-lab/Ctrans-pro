@@ -58,7 +58,7 @@ export function takeoverWorkloadOnTask(
   if (!activeHere) {
     return {
       ok: false,
-      error: `「${target}」不是本服务商有效成员（可能已离职/冻结/归属其他企业），无法接手`,
+      error: `「${target}」不是本服务提供方有效成员（可能已离职/冻结/归属其他企业），无法接手`,
     }
   }
   // 防重复计量：目标名下已有同项目待办时拒绝（追加工作量走正常分配入口）

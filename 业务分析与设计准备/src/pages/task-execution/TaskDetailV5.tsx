@@ -1,3 +1,4 @@
+import { providerDisplayText } from "../../utils/providerTerminology"
 import { Fragment, useMemo, useState } from "react"
 import { Button } from "../../components/Button"
 import { AcceptanceTab } from "../../components/AcceptanceTab"
@@ -13,6 +14,8 @@ import {
 import { usePermission } from "../../context/PermissionContext"
 import { useProductNames } from "../../hooks/useProductNames"
 import { membershipsOfUser, membershipActive } from "../../data/cooperationModel"
+import { useCooperationRevision } from "../../hooks/useServingBizScope"
+import { isPharmaCoopStopped, StoppedCoopDetailBanner } from "../../components/ProviderCoopNotice"
 import { reconStatusDisplay, taskStatusDisplay } from "../../constants"
 import { validBills } from "../../domain/taskV4"
 import { chainPathLabel } from "../../domain/taskV4"
@@ -79,6 +82,12 @@ export function TaskDetailV5({
   // ── A11 在途旧单接手/改派（2026-11 §2）：服务商管理员转移失效经办人的未办待办 ──
   const { takeoverWorkload } = useTaskData()
   const { principal, users } = usePermission()
+  const coopRevision = useCooperationRevision()
+  const taskPharmaStopped = useMemo(() => {
+    void coopRevision
+    if (!isProvider || principal.realm !== "TENANT") return false
+    return isPharmaCoopStopped(principal.tenantId, { pharmaName: task.holderPharma })
+  }, [isProvider, principal, task.holderPharma, coopRevision])
   // 品种名称统一口径：详情里的品种显示「完整通用名（商品名）」；数据里的品种键不变
   const productNames = useProductNames()
   /** 本服务商有效成员名单：接手候选 + 经办人失效判定（冻结/离职/移除后即失效） */
@@ -469,6 +478,7 @@ export function TaskDetailV5({
         />
       ) : (
         <>
+          {taskPharmaStopped && <StoppedCoopDetailBanner pharmaName={task.holderPharma ?? "该药厂"} />}
           <TaskLifecycleBar task={task} />
           <div
             style={{
@@ -827,7 +837,7 @@ export function TaskDetailV5({
             (threeLevel ? (
               <Section
                 title="任务分配"
-                subtitle="三级链任务：工作量由服务提供商直接分配给服务专员（不经工作组，不适用工作组组长承接规则）"
+                subtitle="三级链任务：工作量由服务提供方直接分配给服务专员（不经工作组，不适用工作组组长承接规则）"
               >
                 <table style={{ width: "100%", borderCollapse: "collapse" }}>
                   <thead>
@@ -1182,7 +1192,7 @@ export function TaskDetailV5({
                       <tr key={row.id} style={{ background: "#F7FBF9" }}>
                         <td style={{ ...td, whiteSpace: "nowrap", borderLeft: "3px solid var(--color-brand)" }}>{row.time}</td>
                         <td style={td}>{row.operator}</td>
-                        <td style={td}>{row.role}</td>
+                        <td style={td}>{providerDisplayText(row.role)}</td>
                         <td style={td}>
                           <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
                             <Tag label="验收" color="brand" />
@@ -1195,7 +1205,7 @@ export function TaskDetailV5({
                       <tr key={row.id}>
                         <td style={td}>{row.time}</td>
                         <td style={td}>{row.operator}</td>
-                        <td style={td}>{row.role}</td>
+                        <td style={td}>{providerDisplayText(row.role)}</td>
                         <td style={td}>{row.action}</td>
                         <td style={td}>{row.detail}</td>
                       </tr>

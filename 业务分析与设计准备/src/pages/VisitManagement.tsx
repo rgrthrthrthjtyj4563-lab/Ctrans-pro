@@ -41,7 +41,7 @@ interface VisitManagementProps {
 const mockTimeline = [
   { id: 'e1', type: '创建' as const, operator: '张伟', role: '服务专员', time: '2026-08-18 09:12', detail: '服务专员新建拜访记录' },
   { id: 'e2', type: '提交' as const, operator: '张伟', role: '服务专员', time: '2026-08-18 17:30', detail: '提交审核' },
-  { id: 'e3', type: '审核驳回' as const, operator: '李强', role: '服务商管理员', time: '2026-08-19 10:05', comment: '拜访内容描述不详细，请补充学术交流细节。' },
+  { id: 'e3', type: '审核驳回' as const, operator: '李强', role: '服务提供方管理员', time: '2026-08-19 10:05', comment: '拜访内容描述不详细，请补充学术交流细节。' },
   { id: 'e4', type: '修改' as const, operator: '张伟', role: '服务专员', time: '2026-08-19 14:22', detail: '修改拜访内容描述' },
   { id: 'e5', type: '提交' as const, operator: '张伟', role: '服务专员', time: '2026-08-19 14:25', detail: '重新提交审核' },
 ];
@@ -170,8 +170,6 @@ export function VisitManagement({ addToast, navigate, navFocus }: VisitManagemen
     scope,
     isProviderSession,
     isPharmaSession,
-    canCreateNewBiz,
-    isReadOnlyArchive,
     matchesProviderRow,
     matchesPharmaRow,
   } = useServingScope();
@@ -417,7 +415,7 @@ export function VisitManagement({ addToast, navigate, navFocus }: VisitManagemen
     return Array.from(set).sort().reverse().map(m => ({ value: m, label: m }));
   }, [sessionFiltered]);
   const filterFields = [
-    { id: 'provider', label: '服务提供商', type: 'select' as const, options: providers.map(p => ({ value: p, label: p })) },
+    { id: 'provider', label: '服务提供方', type: 'select' as const, options: providers.map(p => ({ value: p, label: p })) },
     { id: 'month', label: '拜访月份', type: 'select' as const, options: monthOptions },
     { id: 'businessType', label: '业务类型', type: 'select' as const, options: Object.keys(BUSINESS_TYPE_CATEGORIES).map(c => ({ value: c, label: c })) },
     { id: 'workGroup', label: '工作组', type: 'select' as const, options: workGroups.map(w => ({ value: w, label: w })) },
@@ -466,7 +464,7 @@ export function VisitManagement({ addToast, navigate, navFocus }: VisitManagemen
           </>
         );
       })()}
-      {isProvider && !isReadOnlyArchive && selected.length > 0 && (
+      {isProvider && selected.length > 0 && (
         <>
           <span style={{ fontSize: 'var(--fs-13)', color: '#667085', padding: '0 4px' }}>已选 {selected.length} 条</span>
           <Button variant="secondary" size="sm" icon={<CheckCircle size={13} />} onClick={handleBatchApprove}>批量审核通过</Button>
@@ -475,8 +473,6 @@ export function VisitManagement({ addToast, navigate, navFocus }: VisitManagemen
             variant="secondary"
             size="sm"
             icon={<Trash2 size={13} />}
-            disabled={!canCreateNewBiz}
-            title={!canCreateNewBiz ? '合作已暂停，禁止删除历史拜访记录' : undefined}
             onClick={() => setDeleteTarget('batch')}
             style={{ color: '#C73A3A' }}
           >
@@ -541,7 +537,7 @@ export function VisitManagement({ addToast, navigate, navFocus }: VisitManagemen
         {unresolvedRegionCount > 0 && (
           <div style={{ marginBottom: 12 }}>
             <InfoBanner tone="warning">
-              有 <b>{unresolvedRegionCount} 条拜访未关联任务、无法确定区域归属</b>（不按服务商被授权省份推断）。
+              有 <b>{unresolvedRegionCount} 条拜访未关联任务、无法确定区域归属</b>（不按服务提供方被授权省份推断）。
               管理员可见全部数据；普通区域成员暂不可见这些记录。下一步：请为相关拜访补齐任务关联后再纳入区域统计。
             </InfoBanner>
           </div>
@@ -582,7 +578,7 @@ export function VisitManagement({ addToast, navigate, navFocus }: VisitManagemen
                   </th>
                   {th('序号', 50)}
                   {th('服务专员')}
-                  {th('服务提供商')}
+                  {th('服务提供方')}
                   {th('工作组')}
                   {th('医院 / 科室 / 被拜访人')}
                   {th('品种_规格')}
@@ -686,7 +682,7 @@ export function VisitManagement({ addToast, navigate, navFocus }: VisitManagemen
                     <td style={{ padding: '10px 12px' }}>
                       {(() => {
                         const canAudit =
-                          (isProvider && !isReadOnlyArchive && record.auditStatus === '待审核' && !(filingBlocked && isAcademicVisit(record))) ||
+                          (isProvider && record.auditStatus === '待审核' && !(filingBlocked && isAcademicVisit(record))) ||
                           (!isProvider && recordPendingAcceptance(record));
                         return (
                           <div style={{ display: 'flex', gap: 6, alignItems: 'center', whiteSpace: 'nowrap' }}>
@@ -746,7 +742,7 @@ export function VisitManagement({ addToast, navigate, navFocus }: VisitManagemen
                   </>
                 );
               })()}
-              {isProvider && !isReadOnlyArchive && drawerRecord.auditStatus === '待审核' && (
+              {isProvider && drawerRecord.auditStatus === '待审核' && (
                 <>
                   <Button
                     variant="primary"
@@ -868,7 +864,7 @@ export function VisitManagement({ addToast, navigate, navFocus }: VisitManagemen
                       </span>
                     }
                   />
-                  <FieldItem label="服务提供商" value={drawerRecord.provider} />
+                  <FieldItem label="服务提供方" value={drawerRecord.provider} />
                   <FieldItem label="工作组" value={drawerRecord.workGroup} />
                   <FieldItem label="医院" value={drawerRecord.hospital} />
                   <FieldItem label="医院等级" value={drawerRecord.hospitalGrade} />

@@ -32,7 +32,8 @@ import {
 } from "../context/TaskDataContext"
 import { usePermission } from "../context/PermissionContext"
 import { membershipsOfUser, membershipActive } from "../data/cooperationModel"
-import { NO_BIZ_SCOPE_TITLE, noBizScopeDescription, useServingScope } from "../hooks/useServingBizScope"
+import { NO_BIZ_SCOPE_TITLE, noBizScopeDescription, useCooperationRevision, useServingScope } from "../hooks/useServingBizScope"
+import { isPharmaCoopStopped, StoppedCoopInlineAlert } from "../components/ProviderCoopNotice"
 import {
   NO_REGION_SCOPE_DESCRIPTION,
   NO_REGION_SCOPE_TITLE,
@@ -113,6 +114,15 @@ export function TaskExecution({
   const { can: canAction, users } = usePermission()
   const isProvider = principal.realm === 'TENANT' && principal.tenantKind === 'provider'
   const isSales = principal.realm === 'TENANT' && principal.tenantKind === 'pharma' && canAction('task-dispatch', 'edit')
+  const coopRevision = useCooperationRevision()
+  const currentPharmaStopped = useMemo(() => {
+    void coopRevision
+    if (!isProvider || principal.realm !== 'TENANT') return false
+    return isPharmaCoopStopped(principal.tenantId, {
+      pharmaId: principal.currentPharmaTenantId,
+      pharmaName: principal.currentPharmaName,
+    })
+  }, [isProvider, principal, coopRevision])
   // 本服务商有效成员（§2 合资格人员）：四级链在途旧单直达分派与接手/改派共用同一候选口径
   const providerActiveSpecialists = useMemo(() => {
     if (principal.realm !== 'TENANT') return []
@@ -195,9 +205,6 @@ export function TaskExecution({
     scope,
     isProviderSession,
     isPharmaSession,
-    canCreateNewBiz,
-    canFinishInflight,
-    isReadOnlyArchive,
     matchesProviderRow,
     matchesPharmaRow,
   } = useServingScope()
@@ -269,24 +276,6 @@ export function TaskExecution({
     )
     if (t.taskStatus === "待确认") {
       if (isProvider) {
-        if (isReadOnlyArchive) {
-          return detailBtn
-        }
-        if (!canCreateNewBiz) {
-          return (
-            <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
-              <Button
-                variant="outline"
-                size="sm"
-                disabled
-                title="合作已暂停，不可承接新任务"
-              >
-                确认任务
-              </Button>
-              {detailBtn}
-            </div>
-          )
-        }
         return (
           <Button
             variant="primary"
@@ -348,7 +337,7 @@ export function TaskExecution({
           size="sm"
           onClick={() => setUnconfirmTarget(t)}
         >
-          撤回服务商确认
+          撤回服务提供方确认
         </Button>
       )
     }
@@ -375,9 +364,6 @@ export function TaskExecution({
       )
     }
     if (t.taskStatus === "执行中" && isProvider) {
-      if (isReadOnlyArchive || !canFinishInflight) {
-        return detailBtn
-      }
       const actions: React.ReactNode[] = []
       if (hasPromoItems(t)) {
         // 2026-11 工作组下线（§2）：新分配统一直达口径；四级链旧单按接手/改派直达分派
@@ -468,7 +454,7 @@ export function TaskExecution({
     <div style={{ display: "flex", flexDirection: "column", height: "100%" }}>
       <PageHeader
         title="任务执行"
-        description="药厂创建发包任务，服务商确认后执行；任务金额按统一价目表及比例自动计算。"
+        description="药厂创建发包任务，服务提供方确认后执行；任务金额按统一价目表及比例自动计算。"
         actions={
           isSales ? (
             <Button
@@ -498,6 +484,9 @@ export function TaskExecution({
           />
         ) : (
         <>
+        {currentPharmaStopped && principal.realm === "TENANT" && principal.currentPharmaName && (
+          <StoppedCoopInlineAlert pharmaName={principal.currentPharmaName} />
+        )}
         <FilterBar
           fields={[
             {
@@ -617,7 +606,7 @@ export function TaskExecution({
               <tr>
                 {[
                   "药厂名称",
-                  "服务提供商名称",
+                  "服务提供方名称",
                   "所属品种",
                   "推广金额",
                   "推广时段",
@@ -642,7 +631,7 @@ export function TaskExecution({
                       description={
                         statusTab
                           ? "当前状态下没有符合条件的任务，可切换其他页签或调整筛选条件。"
-                          : "药厂可创建任务；服务商确认后进入执行。"
+                          : "药厂可创建任务；服务提供方确认后进入执行。"
                       }
                     />
                   </td>
@@ -754,16 +743,12 @@ export function TaskExecution({
         onTab={setTab}
         onClose={() => setDetail(null)}
         isSales={isSales}
-        isProvider={isProvider && canFinishInflight}
+        isProvider={isProvider}
         onReview={() => detail && setReviewTask(detail)}
         onConfirmBill={() => detail && setConfirmBillTask(detail)}
-        onStartSettle={
-          isProvider && canFinishInflight
-            ? () => detail && setSettleTask(detail)
-            : undefined
-        }
+        onStartSettle={isProvider ? () => detail && setSettleTask(detail) : undefined}
         onUploadReport={
-          isProvider && canFinishInflight
+          isProvider
             ? () => {
                 setUploadEditing(null)
                 if (detail) setReportUploadTask(detail)
@@ -771,7 +756,7 @@ export function TaskExecution({
             : undefined
         }
         onReuploadReport={
-          isProvider && canFinishInflight
+          isProvider
             ? (report) => {
                 setUploadEditing(report)
                 if (detail) setReportUploadTask(detail)
@@ -785,7 +770,7 @@ export function TaskExecution({
         addToast={addToast}
         onNavigate={navigate}
         onConfirmTask={
-          isProvider && canCreateNewBiz && detail?.taskStatus === "待确认"
+          isProvider && detail?.taskStatus === "待确认"
             ? () => {
                 if (!detail) return
                 const r = confirmTask(detail.id)
@@ -984,7 +969,7 @@ export function TaskExecution({
                     description:
                       decision === "通过"
                         ? `${previewReport.name} 已通过 ${department} 验收`
-                        : `${previewReport.name} 退回服务商补充，重新提交后从第 1 级重新验收`,
+                        : `${previewReport.name} 退回服务提供方补充，重新提交后从第 1 级重新验收`,
                   })
                   setPreviewRef(null)
                 }
@@ -1083,10 +1068,10 @@ export function TaskExecution({
 
       <ConfirmDialog
         open={!!unconfirmTarget}
-        title="撤回服务商确认"
+        title="撤回服务提供方确认"
         description={
           unconfirmTarget
-            ? `${unconfirmTarget.taskNo} 尚无分配、执行、报告或结算数据，撤回后回到待服务商确认。`
+            ? `${unconfirmTarget.taskNo} 尚无分配、执行、报告或结算数据，撤回后回到待服务提供方确认。`
             : ""
         }
         confirmLabel="撤回确认"
@@ -1098,7 +1083,7 @@ export function TaskExecution({
             if (r.ok)
               addToast({
                 type: "success",
-                title: "已撤回服务商确认",
+                title: "已撤回服务提供方确认",
                 description: unconfirmTarget.taskNo,
               })
             else

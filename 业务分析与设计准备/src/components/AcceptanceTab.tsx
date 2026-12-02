@@ -165,7 +165,7 @@ export function AcceptanceTab({
           <ClipboardCheck size={16} color="var(--color-brand)" />
           <strong style={{ fontSize: "var(--fs-14)" }}>推广记录</strong>
           <span style={{ fontSize: "var(--fs-12)", color: "#98A2B3" }}>
-            按业务类型汇总；验收在医院拜访页按月份、服务提供商过滤后进行
+            按业务类型汇总；验收在医院拜访页按月份、服务提供方过滤后进行
           </span>
         </div>
         <table style={{ width: "100%", borderCollapse: "collapse" }}>
@@ -285,7 +285,7 @@ function ReportTable({
         <thead>
           <tr>
             <th style={{ ...th, width: 36 }} />
-            {["报告名称", "上传人", "版本", "服务商状态", "验收状态", "操作"].map((h) => (
+            {["报告名称", "上传人", "版本", "服务提供方状态", "验收状态", "操作"].map((h) => (
               <th key={h} style={th}>
                 {h}
               </th>
@@ -460,7 +460,7 @@ export function BatchReviewModal({
       footer={
         <>
           <span style={{ marginRight: "auto", fontSize: "var(--fs-12)", color: "#667085" }}>
-            通过 {items.length - rejected.length} 条 · 驳回 {rejected.length} 条 · 仅驳回条目退回服务商
+            通过 {items.length - rejected.length} 条 · 驳回 {rejected.length} 条 · 仅驳回条目退回服务提供方
           </span>
           <Button variant="outline" onClick={onClose}>
             取消
@@ -533,7 +533,7 @@ export function BatchReviewModal({
                       setReasons((prev) => ({ ...prev, [it.itemId]: e.target.value }))
                       setError("")
                     }}
-                    placeholder="请填写驳回原因（必填），将退回服务商补充"
+                    placeholder="请填写驳回原因（必填），将退回服务提供方补充"
                     style={{
                       marginTop: 6,
                       width: "100%",

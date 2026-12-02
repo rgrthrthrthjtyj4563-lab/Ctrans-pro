@@ -19,6 +19,7 @@ import {
 import { PageHeader } from '../../components/PageHeader';
 import { FilterBar } from '../../components/FilterBar';
 import { StatusTag } from '../../components/StatusTag';
+import { providerDisplayText } from '../../utils/providerTerminology';
 import { Button } from '../../components/Button';
 import { Modal } from '../../components/Modal';
 import { EmptyState } from '../../components/EmptyState';
@@ -106,7 +107,7 @@ export function PharmaAccessTasks({ addToast, navigate }: Props) {
   if (!canEnter) {
     return (
       <div style={{ height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-        <EmptyState icon={Ban} title="无权访问" description="服务商准入仅对具备准入任务权限的药厂角色开放。" />
+        <EmptyState icon={Ban} title="无权访问" description="服务提供方准入仅对具备准入任务权限的药厂角色开放。" />
       </div>
     );
   }
@@ -124,7 +125,7 @@ export function PharmaAccessTasks({ addToast, navigate }: Props) {
     if (!withdrawId) return;
     const res = withdrawTask(withdrawId, '');
     if (res.ok) {
-      addToast({ type: 'info', title: '任务已撤回', description: '未领取任务撤回后准入码同步失效；已领取任务服务商端将立即失去权限。' });
+      addToast({ type: 'info', title: '任务已撤回', description: '未领取任务撤回后准入码同步失效；已领取任务服务提供方端将立即失去权限。' });
       setWithdrawId(null);
       setWithdrawError('');
     } else {
@@ -168,8 +169,8 @@ export function PharmaAccessTasks({ addToast, navigate }: Props) {
   return (
     <div style={{ display: 'flex', flexDirection: 'column', height: '100%' }}>
       <PageHeader
-        title="服务商准入"
-        description={`「${pharmaName}」的准入任务：创建任务生成一次性准入码，线下告知服务商；服务商输码领取并提交材料后在此审核，通过即自动建立合作。`}
+        title="服务提供方准入"
+        description={`「${pharmaName}」的准入任务：创建任务生成一次性准入码，线下告知服务提供方；服务提供方输码领取并提交材料后在此审核，通过即自动建立合作。`}
         actions={
           tab === 'tasks' && canIssue ? (
             <Button variant="primary" size="sm" icon={<Plus size={14} />} onClick={() => setComposeOpen(true)}>发起准入任务</Button>
@@ -196,8 +197,8 @@ export function PharmaAccessTasks({ addToast, navigate }: Props) {
       <div style={{ flex: 1, overflow: 'auto', padding: 16 }}>
         <FilterBar
           fields={[
-            { id: 'kw', label: '服务商', type: 'text' as const, placeholder: '名称 / 统一社会信用代码 / 任务编号', width: 230 },
-            { id: 'status', label: '状态', type: 'select' as const, options: [{ value: '', label: '全部' }, ...VISIBLE_STATUSES.map((v) => ({ value: v, label: v }))] },
+            { id: 'kw', label: '服务提供方', type: 'text' as const, placeholder: '名称 / 统一社会信用代码 / 任务编号', width: 230 },
+            { id: 'status', label: '状态', type: 'select' as const, options: [{ value: '', label: '全部' }, ...VISIBLE_STATUSES.map((v) => ({ value: v, label: providerDisplayText(v) }))] },
           ]}
           values={filters}
           onChange={(id, val) => setFilters((p) => ({ ...p, [id]: val }))}
@@ -223,7 +224,7 @@ export function PharmaAccessTasks({ addToast, navigate }: Props) {
             <EmptyState
               icon={Inbox}
               title="暂无准入任务"
-              description="点击「发起准入任务」创建任务并生成一次性准入码；外部已准入的服务商可在「合作关系」页直接导入。"
+              description="点击「发起准入任务」创建任务并生成一次性准入码；外部已准入的服务提供方可在「合作关系」页直接导入。"
               action={canIssue ? <Button variant="primary" size="sm" icon={<Plus size={13} />} onClick={() => setComposeOpen(true)}>发起准入任务</Button> : undefined}
             />
           ) : filtered.length === 0 ? (
@@ -233,7 +234,7 @@ export function PharmaAccessTasks({ addToast, navigate }: Props) {
               <table style={{ width: '100%', borderCollapse: 'collapse', minWidth: 860 }}>
                 <thead>
                   {/* 文档 4.2 药厂视角 5 列：服务提供商 / 材料模板 / 状态 / 任务发起时间 / 操作 */}
-                  <tr>{['服务商', '材料模板', '状态', '任务发起时间', '操作'].map((h) => (
+                  <tr>{['服务提供方', '材料模板', '状态', '任务发起时间', '操作'].map((h) => (
                     <th key={h} style={thStyle}>{h}</th>
                   ))}</tr>
                 </thead>
@@ -247,7 +248,7 @@ export function PharmaAccessTasks({ addToast, navigate }: Props) {
                           onClick={() => (t.status === '待领取' ? setCodeTaskId(t.id) : openDetail(t, false))}
                           style={{ background: 'none', border: 'none', padding: 0, cursor: 'pointer', textAlign: 'left', fontWeight: 600, color: 'var(--color-text-1)', fontSize: 'var(--fs-13)' }}
                         >
-                          {displayName || <span style={{ color: '#98A2B3', fontWeight: 500 }}>— 待领取（未绑定服务商）</span>}
+                          {displayName || <span style={{ color: '#98A2B3', fontWeight: 500 }}>— 待领取（未绑定服务提供方）</span>}
                         </button>
                       </td>
                       <td style={tdStyle}>
@@ -338,7 +339,7 @@ export function PharmaAccessTasks({ addToast, navigate }: Props) {
             <div>创建时间：<span style={{ fontFamily: mono }}>{codeTask.createdAt}</span> · 创建人：{codeTask.createdBy || '—'}</div>
           </div>
           <div style={{ marginTop: 10, padding: '10px 14px', borderRadius: 8, background: '#F9FAFB', border: '1px solid var(--color-border)', fontSize: 'var(--fs-12)', color: 'var(--color-text-2)', lineHeight: 1.8 }}>
-            请通过<strong>线下渠道</strong>（电话/微信/邮件）将准入码告知意向服务商；服务商在「准入任务」输入码后，任务即绑定其主体并开始提交材料。
+            请通过<strong>线下渠道</strong>（电话/微信/邮件）将准入码告知意向服务提供方；服务提供方在「服务提供方准入」输入码后，任务即绑定其主体并开始提交材料。
           </div>
         </Modal>
       )}
@@ -358,7 +359,7 @@ export function PharmaAccessTasks({ addToast, navigate }: Props) {
       >
         <div style={{ marginBottom: 10, padding: '9px 12px', borderRadius: 6, background: '#FEF3E2', border: '1px solid #F5D99A', fontSize: 'var(--fs-12)', color: '#92400E', lineHeight: 1.7 }}>
           {withdrawTarget?.status === '待领取'
-            ? '撤回后该准入码立即失效；未领取任务不涉及任何服务商。'
+            ? '撤回后该准入码立即失效；未领取任务不涉及任何服务提供方。'
             : `撤回后「${withdrawTarget?.vendorName ?? ''}」将立即失去该任务的材料提交与查看权限；如需继续准入须重新发起任务。`}
         </div>
         {withdrawError && <div style={{ marginTop: 6, fontSize: 'var(--fs-12)', color: '#C73A3A' }}>{withdrawError}</div>}

@@ -6,15 +6,38 @@ import type { ProviderContractRecord } from '../types';
 
 export const CONTRACT_ARCHIVE_STORAGE_KEY = 'baiyee-provider-contract-v2';
 
-/** 持久化形态：v2 = 演示种子对齐 v6 准入数据 */
+/** 持久化形态：v3 = 补充合作关系删除演示合同（安康合众 / 嘉和盛世），v2 存量平滑补入 */
 interface ContractArchivePersisted {
-  v: 2;
+  v: 3;
   contracts: ProviderContractRecord[];
 }
 
+const DEMO_DELETE_CONTRACTS: ProviderContractRecord[] = [
+  {
+    id: 'PC-003',
+    pharmaTenantId: 'org-pharma',
+    providerTenantId: 'org-provider-ankang',
+    archiveStatus: '已归档',
+    contractFileName: '2026年度推广框架合作协议-安康合众.pdf',
+    contractFileRef: 'mock://contract/pc-003',
+    uploadedBy: '王敏',
+    uploadedAt: '2026-10-12 09:40',
+  },
+  {
+    id: 'PC-004',
+    pharmaTenantId: 'org-pharma',
+    providerTenantId: 'org-provider-jiahe',
+    archiveStatus: '已归档',
+    contractFileName: '2026年度市场学术推广协议-嘉和盛世.pdf',
+    contractFileRef: 'mock://contract/pc-004',
+    uploadedBy: '王敏',
+    uploadedAt: '2026-10-18 16:15',
+  },
+];
+
 export function persistContractArchives(contracts: ProviderContractRecord[]): void {
   try {
-    window.localStorage.setItem(CONTRACT_ARCHIVE_STORAGE_KEY, JSON.stringify({ v: 2, contracts }));
+    window.localStorage.setItem(CONTRACT_ARCHIVE_STORAGE_KEY, JSON.stringify({ v: 3, contracts }));
   } catch {
     /* 忽略配额异常（原型数据量小） */
   }
@@ -25,9 +48,15 @@ export function loadContractArchives(): ProviderContractRecord[] | null {
   try {
     const raw = window.localStorage.getItem(CONTRACT_ARCHIVE_STORAGE_KEY);
     if (!raw) return null;
-    const parsed = JSON.parse(raw) as Partial<ContractArchivePersisted>;
-    if (parsed.v !== 2 || !Array.isArray(parsed.contracts)) return null;
-    return parsed.contracts;
+    const parsed = JSON.parse(raw) as { v?: number; contracts?: ProviderContractRecord[] };
+    if (!Array.isArray(parsed.contracts)) return null;
+    if (parsed.v === 3) return parsed.contracts;
+    // 兼容迁移 v2 → v3：保留存量归档，增量补入删除场景演示合同
+    if (parsed.v === 2) {
+      const existingIds = new Set(parsed.contracts.map((c) => c.id));
+      return [...parsed.contracts, ...DEMO_DELETE_CONTRACTS.filter((c) => !existingIds.has(c.id))];
+    }
+    return null;
   } catch {
     return null;
   }
@@ -61,5 +90,6 @@ export function seedContractArchives(): ProviderContractRecord[] {
       uploadedBy: '王敏',
       uploadedAt: '2026-09-21 11:42',
     },
+    ...DEMO_DELETE_CONTRACTS,
   ];
 }

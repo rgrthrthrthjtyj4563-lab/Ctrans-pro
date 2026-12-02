@@ -278,10 +278,7 @@
   gap: 4px;
   margin-bottom: 0;
 }
-.um-section-hint {
-  font-size: var(--fs-10);
-  color: #9ca3af;
-}
+
 
 /* 演示场景行 */
 .um-row {
@@ -349,108 +346,6 @@
   padding: 2px 8px;
   border-radius: 999px;
   box-shadow: 0 1px 3px color-mix(in srgb, var(--color-brand) 40%, transparent);
-}
-
-/* 切换角色卡片 */
-.um-cards {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-.um-card {
-  display: flex;
-  flex-direction: column;
-  align-items: stretch;
-  width: 100%;
-  padding: 10px 12px;
-  border: 1px solid #eaeef2;
-  border-radius: 12px;
-  background: #f8fafc;
-  cursor: pointer;
-  text-align: left;
-  font-family: inherit;
-  transition: background 120ms ease;
-}
-.um-card:hover {
-  background: #eef2f6;
-}
-.um-card:disabled {
-  cursor: wait;
-  opacity: 0.7;
-}
-.um-card-group {
-  font-size: var(--fs-10);
-  font-weight: 500;
-  color: #9ca3af;
-  margin-bottom: 2px;
-}
-.um-card-line {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  min-width: 0;
-}
-.um-card-name {
-  font-size: var(--fs-12);
-  font-weight: 700;
-  color: #1e293b;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  transition: color 120ms ease;
-}
-.um-card:hover .um-card-name {
-  color: var(--color-brand);
-}
-.um-card-account {
-  font-family: "JetBrains Mono", ui-monospace, monospace;
-  font-size: var(--fs-10);
-  font-weight: 400;
-  color: #9ca3af;
-  margin-left: 6px;
-}
-.um-card-check {
-  color: #9ca3af;
-  flexShrink: 0;
-  transition: color 120ms ease;
-}
-.um-card:hover .um-card-check {
-  color: var(--color-brand);
-}
-.um-card-switching {
-  flexShrink: 0;
-  font-size: var(--fs-10);
-  color: var(--color-muted-fg);
-}
-.um-card-role {
-  margin-top: 2px;
-  font-size: var(--fs-10);
-  font-weight: 500;
-  color: var(--color-success-fg);
-}
-.um-card-tags {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  margin-top: 7px;
-}
-.um-tag {
-  display: inline-flex;
-  width: fit-content;
-  font-size: var(--fs-10);
-  line-height: 1.6;
-  padding: 0 8px;
-  border-radius: 4px;
-  background: #ffffff;
-  color: #4b5563;
-  border: 1px solid var(--color-border);
-  white-space: nowrap;
-}
-.um-tag--brand {
-  background: var(--color-brand-subtle);
-  color: var(--color-brand);
-  border-color: color-mix(in srgb, var(--color-brand) 26%, white);
 }
 
 /* 系统偏好 */
@@ -527,7 +422,6 @@
 .um-trigger:focus-visible,
 .um-quick-btn:focus-visible,
 .um-row:focus-visible,
-.um-card:focus-visible,
 .um-pref-btn:focus-visible,
 .um-logout:focus-visible {
   outline: 2px solid color-mix(in srgb, var(--color-brand) 45%, transparent);

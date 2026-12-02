@@ -11,6 +11,9 @@
  * - 同一角色多条有效授权 → 身份选项合并为一条（effectiveAssignmentIds 全量收集）。
  * - 防枚举：非成员统一成功态 + 假码；账号状态拦截在验证码校验成功之后才披露。
  * - 登录审计 reason 存标准原因码；未认证成功阶段手机号一律脱敏；不记录验证码本体。
+ * - 服务商登录与选药厂解耦（2026-12-01）：登录只校验租户状态、账号状态、企业成员身份与
+ *   有效角色，不再因「未分配药厂范围」拦截，也不在会话里附带待选药厂；选药厂改由
+ *   药厂业务页按需门禁（PharmaScopedGuard）与右上角入口调用 listServingPharmas / chooseServingPharma。
  */
 
 import type {
@@ -50,7 +53,6 @@ import {
 import {
   activateMembership,
   getPlatformBindings,
-  grantedPharmasForUser,
   membershipOfUserInTenant,
   membershipsOfUser,
   tenantNameOf,
@@ -244,7 +246,8 @@ function identityOptionsFor(
   for (const a of active) {
     const role = roleOf(a.roleId)
     if (!role || role.realm !== "TENANT" || role.status !== "enabled") continue
-    // MOBILE 业务身份未分配任何药厂 → 不生成选项（由 resolvePrincipal 给出配置缺失拦截）
+    // 服务商业务角色未分配药厂不再影响身份生成（2026-12-01 解耦）：登录只看成员身份与有效角色，
+    // 药厂范围留到打开药厂业务页时按需选择
     byRole.set(a.roleId, [...(byRole.get(a.roleId) ?? []), a])
   }
   for (const [roleId, list] of byRole) {
@@ -361,19 +364,12 @@ function buildPlatformPrincipal(
 }
 
 /**
- * 业务身份名下的待选服务药厂：只按【本次登录的服务商租户】计算——
- * 同一自然人属于多家服务商时，另一家的合作药厂绝不出现在本选择页。
- */
-function pendingPharmasFor(user: (typeof PERM_USERS)[number], realm: AccessRealm, workspaceId: string): ServingPharma[] | undefined {
-  if (realm !== "TENANT") return undefined
-  const pharmas = visiblePharmasForUser(user.id, workspaceId)
-  return pharmas.length > 0 ? pharmas : undefined
-}
-
-/**
  * 认证主体解析：工作空间 → 全部生效身份（按角色分组的授权概览）→ 多角色自动合并
- * 签发主体（+ 业务身份的药厂待选）。2026-09-18 起登录不再选择角色：同企业多角色
- * 权限取并集进同一会话；identityOptions 仅作为授权概览返回（切换企业列表等展示位用）。
+ * 签发主体。2026-09-18 起登录不再选择角色：同企业多角色权限取并集进同一会话；
+ * identityOptions 仅作为授权概览返回（切换企业列表等展示位用）。
+ * 2026-12-01 登录解耦：服务商纯业务角色（服务专员/业务主管）即使尚未分配任何药厂、
+ * 或服务商尚未建立合作关系，也照常通过登录校验进入本企业工作台——合作关系与品种授权
+ * 只决定药厂侧业务范围（见 PharmaScopedGuard），绝不阻断登录。
  */
 function resolvePrincipal(
   userId: string,
@@ -383,7 +379,6 @@ function resolvePrincipal(
   ok: true
   principal: AuthPrincipal
   identityOptions: LoginIdentityOption[]
-  pendingPharmas?: ServingPharma[]
 } | { ok: false; failure: LoginFailure } {
   const user = allUsers().find((u) => u.id === userId)
   if (!user) {
@@ -404,28 +399,6 @@ function resolvePrincipal(
     return { ok: false, failure: { code: "no-active-assignment", message: "当前账号在该工作空间没有可用角色，请联系管理员" } }
   }
 
-  // 服务商业务角色（服务专员/业务主管）需有名下的服务药厂记录；
-  // 仅当【全部】身份都是业务角色且药厂范围为空才拦截（服务商管理员默认覆盖全部有效授权药厂）
-  if (realm === "TENANT" && identityOptions[0].tenantKind === "provider") {
-    const anyNonBusiness = identityOptions.some((o) => {
-      const role = roleOf(o.roleId)
-      return !role?.appliesTo?.includes("provider") || role.defaultScope === "PROVIDER"
-    })
-    if (!anyNonBusiness) {
-      const grantedEmpty = grantedPharmaUnion(user.id, workspaceId).length === 0
-      if (grantedEmpty) {
-        return {
-          ok: false,
-          failure: {
-            code: "role-mobile-only",
-            field: "account",
-            message: "尚未获分配可处理的业务药厂范围，请联系服务商管理员在「角色与数据范围」的「已授权成员」页签配置",
-          },
-        }
-      }
-    }
-  }
-
   const principal: AuthPrincipal | null =
     realm === "PLATFORM"
       ? buildPlatformPrincipal(user, identityOptions[0], workspaceId)
@@ -433,18 +406,7 @@ function resolvePrincipal(
   if (!principal) {
     return { ok: false, failure: { code: "no-active-assignment", message: "当前账号没有可用角色，请联系管理员" } }
   }
-  const pendingPharmas = pendingPharmasFor(user, realm, workspaceId)
-  return {
-    ok: true,
-    principal,
-    identityOptions,
-    ...(pendingPharmas ? { pendingPharmas } : {}),
-  }
-}
-
-/** 当前服务商租户内、日期窗口中的已授予药厂并集（future 授权不提前生效） */
-function grantedPharmaUnion(userId: string, providerTenantId: string): string[] {
-  return grantedPharmasForUser(userId, providerTenantId)?.pharmaTenantIds ?? []
+  return { ok: true, principal, identityOptions }
 }
 
 // ─── 企业成员判定（登录第 2 步消费） ─────────────────────────────────────────
@@ -502,7 +464,6 @@ function auditCodeOf(failure: LoginFailure): string {
     "qr-expired": "QR_EXPIRED",
     "qr-not-scanned": "QR_NOT_SCANNED",
     "qr-identity-unbound": "QR_IDENTITY_UNBOUND",
-    "role-mobile-only": "NO_SERVING_PHARMA",
   }
   return map[failure.code] ?? failure.code.toUpperCase()
 }
@@ -600,7 +561,6 @@ function newSession(
   method: AuthSession["method"],
   qrSource?: QrSource,
   opts?: {
-    pendingPharmas?: ServingPharma[]
     activationNotice?: string
     restoredFrom?: "default-login"
   },
@@ -611,7 +571,6 @@ function newSession(
     method,
     qrSource,
     loginAt: nowStamp(),
-    ...(opts?.pendingPharmas ? { pendingPharmas: opts.pendingPharmas } : {}),
     ...(opts?.activationNotice ? { activationNotice: opts.activationNotice } : {}),
     ...(opts?.restoredFrom ? { restoredFrom: opts.restoredFrom } : {}),
   }
@@ -641,7 +600,6 @@ function succeedWith(
   principal: AuthPrincipal,
   qrSource?: QrSource,
   opts?: {
-    pendingPharmas?: ServingPharma[]
     activationNotice?: string
     restoredFrom?: "default-login"
   },
@@ -859,7 +817,8 @@ function upsertDefaultLoginFromSession(session: AuthSession, create?: boolean): 
 /**
  * 恢复默认登录（FR-03 / 需求 §3.2、§7）：校验链任一失败 → 清记录 + 撤销审计 +
  * 返回失败（notice 供登录页一次性提示）；全部有效 → 免验证码换发会话直进默认
- * 工作空间。角色失效回退身份确认页；服务药厂失效回退选药厂门页。
+ * 工作空间。角色失效回退身份确认页；最近服务药厂仍可进入则沿用，已失效则静默清空
+ * （不回退选药厂门页，直接进本企业工作台，由药厂业务页按需再选——2026-12-01 登录解耦）。
  */
 async function doRestoreDefaultLogin(): Promise<DefaultLoginRestoreResult> {
   await tick(220)
@@ -897,7 +856,9 @@ async function doRestoreDefaultLogin(): Promise<DefaultLoginRestoreResult> {
     return fail("ROLE_INVALID", "你在默认企业已没有可用角色，请重新登录或联系管理员。")
   }
   let principal = resolved.principal
-  // 服务商业务身份：最近服务药厂仍可进入则沿用，否则丢弃（回退选药厂门页）
+  // 服务商业务身份：最近服务药厂仍可进入则沿用；已失效（授权撤销/范围移除/合作关系不存在）
+  // 只清空 currentPharmaTenantId，绝不回退全屏选药厂门页
+  let pharmaDropped = false
   if (principal.realm === "TENANT" && record.currentPharmaTenantId) {
     const target = visiblePharmasForUser(user.id, principal.tenantId).find(
       (p) => p.id === record.currentPharmaTenantId,
@@ -909,13 +870,15 @@ async function doRestoreDefaultLogin(): Promise<DefaultLoginRestoreResult> {
         currentPharmaName: target.name,
         ...(target.warningKind ? { pharmaWarning: target.warningKind } : { pharmaWarning: undefined }),
       }
+    } else {
+      pharmaDropped = true
     }
   }
-  const hasPharma = principal.realm === "TENANT" && Boolean(principal.currentPharmaTenantId)
   const session = newSession(principal, "sms", undefined, {
-    pendingPharmas: hasPharma ? undefined : resolved.pendingPharmas,
+    restoredFrom: "default-login",
   })
-  session.restoredFrom = "default-login"
+  // 记忆中的服务药厂已失效：同步清掉设备记录里的残留值，下次选择药厂时再写回
+  if (pharmaDropped) upsertDefaultLoginFromSession(session)
   pushAuthAudit({
     action: "默认登录自动进入",
     outcome: "成功",
@@ -1336,7 +1299,6 @@ export const authGateway: AuthGateway = {
     const resolved = resolvePrincipal(user.id, ws.realm, ws.workspaceId)
     if (!resolved.ok) return failWith("password", user.account, resolved.failure)
     const result = succeedWith("password", resolved.principal, undefined, {
-      pendingPharmas: resolved.pendingPharmas,
       ...(activationNotice ? { activationNotice } : {}),
     })
     if (result.ok && rememberDefaultLogin) upsertDefaultLoginFromSession(result.session, true)
@@ -1407,7 +1369,7 @@ export const authGateway: AuthGateway = {
         : kind === "pharma"
           ? "核心制药企业"
           : kind === "provider"
-            ? "医药商业服务商"
+            ? "医药商业服务提供方"
             : undefined
     return {
       ok: true,
@@ -1540,7 +1502,6 @@ export const authGateway: AuthGateway = {
       return failWith("sms", user.account, resolved.failure, undefined, smsCtx)
     }
     const result = succeedWith("sms", resolved.principal, undefined, {
-      pendingPharmas: resolved.pendingPharmas,
       ...(activationNotice ? { activationNotice } : {}),
     })
     // FR-01/02：勾选「记住默认登录」且验证成功 → 本设备保存默认登录（不含验证码本体）
@@ -1636,9 +1597,7 @@ export const authGateway: AuthGateway = {
         const ws = workspaceOfUser(identity.userId)
         const resolved = resolvePrincipal(identity.userId, ws.realm, ws.workspaceId)
         qr.result = resolved.ok
-          ? succeedWith("qr", resolved.principal, identity.source, {
-              pendingPharmas: resolved.pendingPharmas,
-            })
+          ? succeedWith("qr", resolved.principal, identity.source)
           : failWith("qr", identity.label, resolved.failure, identity.source)
       }
       qr.status = "confirmed"
@@ -1753,7 +1712,7 @@ export const authGateway: AuthGateway = {
   /**
    * 免重认证切换企业（FR-06）：切换前再次校验（需求 §7「切换期间目标企业权限变化」），
    * 失败停留当前企业并给出原因；成功换发目标企业上下文会话（业务树整树重建，
-   * 目标企业多角色自动合并进同一会话）、服务商业务身份附带待选药厂；
+   * 目标企业多角色自动合并进同一会话）；
    * 本设备默认登录已启用时同步更新默认企业（FR-07）。
    */
   async switchEnterprise({ userId, targetWorkspaceId, currentWorkspaceId, method }) {
@@ -1790,9 +1749,7 @@ export const authGateway: AuthGateway = {
     if (!resolved.ok) {
       return switchFail(resolved.failure.message, auditCodeOf(resolved.failure))
     }
-    const session = newSession(resolved.principal, method ?? "sms", undefined, {
-      pendingPharmas: resolved.pendingPharmas,
-    })
+    const session = newSession(resolved.principal, method ?? "sms")
     upsertDefaultLoginFromSession(session)
     pushAuthAudit({
       action: "切换企业",

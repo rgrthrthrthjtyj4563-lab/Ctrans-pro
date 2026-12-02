@@ -159,11 +159,11 @@ export function PerformanceSpecialist({ addToast }: Props) {
   const [successFor, setSuccessFor] = useState<DirectPerfRecord | null>(null)
 
   // 统一过滤口径（P0-C）：当前服务商 + 当前服务药厂 + 已授权品种；范围失效默认拒绝
-  const { denied, scope, isProviderSession, isPharmaSession, isReadOnlyArchive, matchesProviderRow, matchesPharmaRow } = useServingScope();
+  const { denied, scope, isProviderSession, isPharmaSession, matchesProviderRow, matchesPharmaRow } = useServingScope();
   // 药厂会话按部门管理区域叠加过滤（D2③）；非药厂会话不过滤
   const regionScope = usePharmaRegionScope();
-  /** 直达写入需要 submit 能力且非合作终止只读归档态；只读角色或终止态只可查看 */
-  const canSubmitDirect = can("performance-specialist", "submit") && isProviderSession && !isReadOnlyArchive
+  /** 直达写入需要 submit 能力；只读角色仅可查看 */
+  const canSubmitDirect = can("performance-specialist", "submit") && isProviderSession
   const operator = useMemo(() => {
     const tenant = principal.realm === "TENANT" ? (principal as TenantPrincipal) : null
     return { name: principal.name, org: tenant?.tenantName ?? "—" }
@@ -304,7 +304,7 @@ export function PerformanceSpecialist({ addToast }: Props) {
   const opt = (vals: string[], labelOf?: (v: string) => string) =>
     [{ value: "", label: "全部" }, ...vals.map((v) => ({ value: v, label: labelOf?.(v) ?? v }))]
   const filterFields = [
-    { id: "provider", label: "服务提供商", type: "select" as const, options: opt(providerOptions) },
+    { id: "provider", label: "服务提供方", type: "select" as const, options: opt(providerOptions) },
     { id: "group", label: "工作组", type: "select" as const, options: opt(groupOptions) },
     { id: "specialist", label: "服务专员", type: "select" as const, options: opt(specialists) },
     { id: "variety", label: "品种", type: "select" as const, options: opt(varietyOptions, productNames.of) },
@@ -448,9 +448,7 @@ export function PerformanceSpecialist({ addToast }: Props) {
               共 <b style={{ color: "var(--color-text-1)" }}>{directFiltered.length}</b> 条
               {!canSubmitDirect && (
                 <span style={{ marginLeft: 14 }}>
-                  {isReadOnlyArchive
-                    ? "合作已终止，当前为只读归档模式：可查看历史绩效明细，不可提交或退回评定。"
-                    : "当前身份为只读：提交与退回需服务商管理员权限。"}
+                  当前身份为只读：提交与退回需服务提供方管理员权限。
                 </span>
               )}
             </span>
@@ -506,7 +504,7 @@ export function PerformanceSpecialist({ addToast }: Props) {
                 <th style={th}>绩效批次号</th>
                 <th style={th}>流程类型</th>
                 <th style={th}>考核月份</th>
-                <th style={th}>服务提供商</th>
+                <th style={th}>服务提供方</th>
                 <th style={th}>工作组</th>
                 <th style={th}>品种</th>
                 <th style={th}>服务专员</th>
@@ -568,15 +566,8 @@ export function PerformanceSpecialist({ addToast }: Props) {
                         ) : (
                           r.status === "未打绩效" && (
                             <button
-                              style={{
-                                ...linkBrand,
-                                ...(isReadOnlyArchive ? { color: "#98A2B3", cursor: "not-allowed" } : {}),
-                              }}
-                              disabled={isReadOnlyArchive}
-                              title={isReadOnlyArchive ? "合作已终止，当前仅支持只读查阅" : undefined}
-                              onClick={() => {
-                                if (!isReadOnlyArchive) setFormFor(r)
-                              }}
+                              style={linkBrand}
+                              onClick={() => setFormFor(r)}
                             >
                               去打绩效
                             </button>
@@ -655,7 +646,7 @@ export function PerformanceSpecialist({ addToast }: Props) {
       <SpecialistFormModal
         open={!!formFor}
         record={formFor}
-        operator={formFor?.chain === "三级直达" ? "服务商" : "工作组"}
+        operator={formFor?.chain === "三级直达" ? "服务提供方" : "工作组"}
         onClose={() => setFormFor(null)}
         onSubmit={submit}
       />
@@ -666,7 +657,7 @@ export function PerformanceSpecialist({ addToast }: Props) {
         onClose={() => setDetailFor(null)}
         onDownload={(r) => setStatementFor(r)}
         onRevoke={(r) => setRevokeFor(r)}
-        canRevoke={detailFor?.chain !== "三级直达" && !isReadOnlyArchive}
+        canRevoke={detailFor?.chain !== "三级直达"}
       />
       <StatementModal
         open={!!statementFor}

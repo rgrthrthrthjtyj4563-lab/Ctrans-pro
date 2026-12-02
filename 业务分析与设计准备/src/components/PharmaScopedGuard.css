@@ -1,0 +1,996 @@
+/*
+ * 服务药厂选择与切换组件样式（Figma 设计稿 1:1 还原 · psg- 前缀）
+ * 涵盖：
+ *   01 宽面板切换浮层（PharmaSelectModal）
+ *   02 业务页顶部上下文条（ContextBar）+ 侧栏左下角服务药厂切换卡（SidebarPharmaSwitcher）
+ *   03 业务页首次进入选择面板（PickPanel）
+ *   04 双轨几何插画空状态（EmptyPanel）
+ */
+
+.psg-root {
+  display: flex;
+  flex-direction: column;
+  min-height: 100%;
+}
+
+.psg-page {
+  flex: 1;
+  min-width: 0;
+}
+
+/* ── 公共旋转加载环 ──────────────────────────────────────────────────────── */
+.psg-spin {
+  display: inline-block;
+  width: 15px;
+  height: 15px;
+  border-radius: 50%;
+  border: 2px solid rgba(23, 107, 91, 0.2);
+  border-top-color: #176b5b;
+  animation: psg-spin 0.8s linear infinite;
+}
+
+.psg-spin--light {
+  border-color: rgba(255, 255, 255, 0.3);
+  border-top-color: #ffffff;
+}
+
+@keyframes psg-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* ── 公共合作状态圆点胶囊（合作中 / 已停止合作 / 当前） ─────────────────── */
+.psg-status-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.3;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.psg-status-pill--ok {
+  background: #e6f5ed;
+  color: #166534;
+}
+
+.psg-status-pill--muted {
+  background: #f1f5f9;
+  color: #5b6878;
+}
+
+.psg-status-pill--block {
+  background: rgba(220, 38, 38, 0.08);
+  color: #b91c1c;
+}
+
+.psg-status-dot {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: currentColor;
+  box-shadow: 0 0 0 3px rgba(22, 101, 52, 0.1);
+}
+
+.psg-status-pill--muted .psg-status-dot,
+.psg-status-pill--block .psg-status-dot {
+  box-shadow: none;
+  opacity: 0.6;
+}
+
+.psg-current-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 6px;
+  border: 1px solid #a9d8cd;
+  border-radius: 5px;
+  color: #237763;
+  background: #f0faf7;
+  font-size: 11px;
+  font-weight: 650;
+  line-height: 1.2;
+  white-space: nowrap;
+}
+
+/* ── 药厂卡片（Figma FactoryCard：首字宋徽标 + 药厂名 + 状态 + 圆形单选勾） ─ */
+.psg-factory-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+@media (max-width: 720px) {
+  .psg-factory-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.psg-factory-card {
+  position: relative;
+  display: flex;
+  align-items: center;
+  min-height: 100px;
+  padding: 16px 18px;
+  border: 1px solid #e3e9e7;
+  border-radius: 14px;
+  background: #ffffff;
+  text-align: left;
+  font-family: inherit;
+  cursor: pointer;
+  box-shadow: 0 2px 8px rgba(37, 60, 55, 0.025);
+  transition: border-color 0.2s ease, box-shadow 0.2s ease, transform 0.2s ease, background 0.2s ease;
+}
+
+.psg-factory-card:hover:not(:disabled) {
+  transform: translateY(-2px);
+  border-color: #9dcbbf;
+  box-shadow: 0 10px 24px rgba(32, 94, 79, 0.09);
+}
+
+.psg-factory-card.is-selected {
+  border-color: #43a88f;
+  background: linear-gradient(135deg, #ffffff 35%, #f1faf7);
+  box-shadow: 0 0 0 2px rgba(34, 150, 121, 0.09), 0 10px 24px rgba(27, 111, 91, 0.08);
+}
+
+.psg-factory-card:disabled {
+  cursor: wait;
+  opacity: 0.72;
+}
+
+.psg-factory-mark {
+  position: relative;
+  display: grid;
+  place-items: center;
+  flex: 0 0 auto;
+  width: 52px;
+  height: 52px;
+  margin-right: 15px;
+  overflow: hidden;
+  border: 1px solid #d8e8e4;
+  border-radius: 13px;
+  background: linear-gradient(145deg, #e4f4f0, #f8fbfa);
+  color: #267a68;
+}
+
+.psg-factory-mark-char {
+  position: relative;
+  z-index: 1;
+  font-family: "STSong", "Songti SC", "SimSun", Georgia, serif;
+  font-size: 20px;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.psg-factory-mark-watermark {
+  position: absolute;
+  right: -4px;
+  bottom: -4px;
+  width: 32px;
+  height: 32px;
+  opacity: 0.11;
+  pointer-events: none;
+}
+
+.psg-factory-info {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  min-width: 0;
+  flex: 1;
+}
+
+.psg-factory-name-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  max-width: 100%;
+}
+
+.psg-factory-name-row strong {
+  color: #253530;
+  font-size: 15px;
+  font-weight: 650;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.psg-radio-mark {
+  position: relative;
+  z-index: 2;
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  margin-left: 12px;
+  flex-shrink: 0;
+  border: 1.5px solid #cbd5d2;
+  border-radius: 50%;
+  color: #ffffff;
+  background: #ffffff;
+  transition: all 0.18s ease;
+}
+
+.psg-factory-card.is-selected .psg-radio-mark {
+  border-color: #109878;
+  background: #109878;
+  box-shadow: 0 3px 8px rgba(16, 152, 120, 0.25);
+}
+
+/* 紧凑版卡片（用于业务页内首次选择面板） */
+.psg-factory-card--compact {
+  min-height: 86px;
+  padding: 13px 15px;
+}
+
+.psg-factory-card--compact .psg-factory-mark {
+  width: 44px;
+  height: 44px;
+  margin-right: 12px;
+  border-radius: 11px;
+}
+
+.psg-factory-card--compact .psg-factory-mark-char {
+  font-size: 17px;
+}
+
+.psg-factory-card--compact .psg-factory-info {
+  gap: 6px;
+}
+
+.psg-factory-card--compact .psg-factory-name-row strong {
+  font-size: 14px;
+}
+
+.psg-factory-card--compact .psg-radio-mark {
+  width: 20px;
+  height: 20px;
+}
+
+/* ── Figma 质感按钮 ──────────────────────────────────────────────────────── */
+.psg-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  height: 38px;
+  padding: 0 18px;
+  border-radius: 9px;
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.18s ease;
+  white-space: nowrap;
+}
+
+.psg-btn:disabled {
+  opacity: 0.65;
+  cursor: not-allowed;
+}
+
+.psg-btn--secondary {
+  border: 1px solid #dfe6e4;
+  background: #ffffff;
+  color: #596864;
+}
+
+.psg-btn--secondary:hover:not(:disabled) {
+  border-color: #a8c9c1;
+  color: #176b5b;
+  background: #f8fbfa;
+}
+
+.psg-btn--primary {
+  border: 1px solid #176b5b;
+  background: linear-gradient(145deg, #217c69, #176b5b);
+  color: #ffffff;
+  box-shadow: 0 6px 14px rgba(23, 107, 91, 0.18), inset 0 1px rgba(255, 255, 255, 0.15);
+}
+
+.psg-btn--primary:hover:not(:disabled) {
+  transform: translateY(-1px);
+  background: linear-gradient(145deg, #249078, #176b5b);
+  box-shadow: 0 8px 18px rgba(23, 107, 91, 0.24);
+}
+
+.psg-btn--sm {
+  height: 32px;
+  padding: 0 12px;
+  font-size: 12px;
+  border-radius: 8px;
+}
+
+/* ── 01 宽面板切换浮层（PharmaSelectModal） ──────────────────────────────── */
+.psg-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 1200;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  background: rgba(15, 31, 28, 0.42);
+  backdrop-filter: blur(6px);
+  animation: psg-fade-in 0.16s ease-out;
+}
+
+@keyframes psg-fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes psg-modal-pop {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.psg-modal-shell {
+  position: relative;
+  width: min(860px, 100%);
+  max-height: calc(100vh - 48px);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border: 1px solid rgba(218, 227, 225, 0.96);
+  border-radius: 18px;
+  background: rgba(255, 255, 255, 0.98);
+  box-shadow: 0 30px 80px rgba(20, 56, 48, 0.22), 0 4px 14px rgba(39, 65, 60, 0.08);
+  animation: psg-modal-pop 0.2s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+.psg-modal-shell--narrow {
+  width: min(460px, 100%);
+}
+
+.psg-modal-ambient {
+  position: absolute;
+  width: 360px;
+  height: 360px;
+  right: -140px;
+  top: -180px;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(84, 185, 160, 0.14), transparent 68%);
+  pointer-events: none;
+}
+
+.psg-modal-head {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 16px;
+  padding: 26px 30px 22px;
+  border-bottom: 1px solid #edf1f0;
+}
+
+.psg-eyebrow {
+  display: block;
+  color: #3d9882;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+}
+
+.psg-modal-head h3 {
+  margin: 5px 0 6px;
+  color: #192925;
+  font-size: 22px;
+  font-weight: 720;
+  letter-spacing: -0.02em;
+}
+
+.psg-modal-head p {
+  margin: 0;
+  color: #7b8986;
+  font-size: 13px;
+}
+
+.psg-head-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-shrink: 0;
+}
+
+.psg-identity-pill {
+  display: inline-flex;
+  align-items: center;
+  height: 36px;
+  padding: 0 13px 0 7px;
+  border: 1px solid #e3ebe9;
+  border-radius: 999px;
+  background: #f7faf9;
+  color: #5c6c68;
+  font-size: 12px;
+  max-width: 340px;
+}
+
+@media (max-width: 680px) {
+  .psg-identity-pill {
+    display: none;
+  }
+}
+
+.psg-identity-icon {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  margin-right: 8px;
+  flex-shrink: 0;
+  border-radius: 50%;
+  background: linear-gradient(145deg, #176b5b, #2c9179);
+  color: #ffffff;
+  font-size: 11px;
+  font-weight: 700;
+  box-shadow: 0 3px 8px rgba(23, 107, 91, 0.22);
+}
+
+.psg-identity-org {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 500;
+}
+
+.psg-identity-sep {
+  width: 1px;
+  height: 12px;
+  margin: 0 8px;
+  background: #d9e2df;
+  flex-shrink: 0;
+}
+
+.psg-identity-user {
+  white-space: nowrap;
+  color: #3f4f4b;
+  font-weight: 600;
+}
+
+.psg-close-button {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border: 1px solid #e4e9e8;
+  border-radius: 10px;
+  background: #ffffff;
+  color: #7d8987;
+  cursor: pointer;
+  transition: all 0.18s ease;
+}
+
+.psg-close-button:hover {
+  color: #176b5b;
+  border-color: #b9d4ce;
+  background: #f3f9f7;
+}
+
+.psg-modal-body {
+  position: relative;
+  z-index: 1;
+  padding: 22px 30px 26px;
+  overflow-y: auto;
+}
+
+.psg-section-caption {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 13px;
+  color: #8c9895;
+  font-size: 12px;
+}
+
+.psg-section-caption span:first-child {
+  color: #52615e;
+  font-weight: 600;
+}
+
+.psg-modal-footer {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 16px;
+  flex-wrap: wrap;
+  padding: 16px 30px;
+  border-top: 1px solid #e9efed;
+  background: #fbfcfc;
+}
+
+.psg-modal-footer-note {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  margin: 0;
+  color: #7d8a87;
+  font-size: 12px;
+}
+
+.psg-modal-footer-actions {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  margin-left: auto;
+}
+
+/* ── 02 业务页顶部轻量药厂上下文条（ContextBar） ─────────────────────────── */
+.psg-contextbar {
+  position: sticky;
+  top: 0;
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 20px;
+  background: rgba(255, 255, 255, 0.96);
+  border-bottom: 1px solid #e5ecea;
+  backdrop-filter: blur(10px);
+  font-size: 13px;
+  color: #233a34;
+}
+
+.psg-contextbar-main {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.psg-contextbar-badge {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border: 1px solid #cae1db;
+  border-radius: 7px;
+  color: #227661;
+  background: linear-gradient(145deg, #e7f5f1, #ffffff);
+  font-family: "STSong", "Songti SC", Georgia, serif;
+  font-size: 12px;
+  font-weight: 700;
+  flex-shrink: 0;
+}
+
+.psg-contextbar-label {
+  color: #768581;
+  font-size: 12px;
+}
+
+.psg-contextbar-name {
+  font-weight: 650;
+  color: #1f332e;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.psg-contextbar-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 11px;
+  border: 1px solid #d5e4e0;
+  border-radius: 7px;
+  background: #f7fbfa;
+  color: #176b5b;
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.16s ease;
+  flex-shrink: 0;
+}
+
+.psg-contextbar-switch:hover {
+  border-color: #96c7ba;
+  background: #ecf7f4;
+}
+
+/* ── 02-B 左侧导航栏左下角「服务药厂切换卡」（SidebarPharmaSwitcher） ────── */
+.psg-sidebar-card {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  min-height: 50px;
+  padding: 7px 10px;
+  border: 1px solid rgba(139, 215, 196, 0.18);
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.045);
+  color: rgba(255, 255, 255, 0.86);
+  text-align: left;
+  font-family: inherit;
+  transition: border-color 0.18s ease, background 0.18s ease, transform 0.18s ease;
+}
+
+button.psg-sidebar-card {
+  cursor: pointer;
+}
+
+button.psg-sidebar-card:hover {
+  border-color: rgba(110, 221, 190, 0.42);
+  background: rgba(52, 168, 139, 0.16);
+}
+
+.psg-sidebar-card--prompt {
+  border-color: rgba(99, 200, 174, 0.34);
+  background: rgba(45, 150, 125, 0.16);
+}
+
+.psg-sidebar-card--readonly {
+  cursor: default;
+}
+
+.psg-sidebar-card--empty {
+  border-color: rgba(255, 255, 255, 0.08);
+  background: rgba(255, 255, 255, 0.025);
+  opacity: 0.72;
+}
+
+.psg-sidebar-card--collapsed {
+  justify-content: center;
+  min-height: 40px;
+  padding: 6px;
+}
+
+.psg-sidebar-icon {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  margin-right: 9px;
+  flex-shrink: 0;
+  border: 1px solid rgba(132, 214, 194, 0.24);
+  border-radius: 8px;
+  background: rgba(105, 203, 178, 0.12);
+  color: #7ee0c6;
+  font-family: "STSong", "Songti SC", Georgia, serif;
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.psg-sidebar-card--collapsed .psg-sidebar-icon {
+  margin-right: 0;
+}
+
+.psg-sidebar-card--stopped .psg-sidebar-icon {
+  border-color: rgba(245, 180, 130, 0.28);
+  background: rgba(245, 166, 100, 0.12);
+  color: #f7c299;
+}
+
+.psg-sidebar-meta {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  flex: 1;
+  gap: 2px;
+}
+
+.psg-sidebar-overline {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  color: rgba(255, 255, 255, 0.46);
+  font-size: 10px;
+  font-weight: 500;
+  line-height: 1.2;
+}
+
+.psg-sidebar-dot {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: #4ade80;
+  flex-shrink: 0;
+}
+
+.psg-sidebar-dot--stopped {
+  background: #f59e0b;
+}
+
+.psg-sidebar-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: rgba(255, 255, 255, 0.94);
+  font-size: 12.5px;
+  font-weight: 650;
+  line-height: 1.3;
+}
+
+.psg-sidebar-card--prompt .psg-sidebar-name {
+  color: #a7f3d0;
+}
+
+.psg-sidebar-action {
+  flex-shrink: 0;
+  margin-left: 6px;
+  color: rgba(142, 219, 200, 0.78);
+  display: inline-flex;
+  align-items: center;
+}
+
+/* ── 03 业务页内首次选择面板（PickPanel · InlineSelectionFrame） ─────────── */
+.psg-inline-stage {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  padding: 24px 32px 48px;
+  background: radial-gradient(circle at 50% 38%, #f8fbfa, #f3f6f6 65%);
+}
+
+.psg-inline-panel {
+  width: min(760px, 100%);
+  margin: 36px auto 0;
+  padding: 28px 30px 24px;
+  border: 1px solid #e0e9e7;
+  border-radius: 17px;
+  background: rgba(255, 255, 255, 0.97);
+  box-shadow: 0 22px 55px rgba(32, 76, 66, 0.08), 0 2px 8px rgba(26, 66, 57, 0.03);
+}
+
+.psg-inline-title {
+  display: flex;
+  align-items: center;
+  margin-bottom: 22px;
+}
+
+.psg-mini-building {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  margin-right: 14px;
+  flex-shrink: 0;
+  border: 1px solid #d5ebe5;
+  border-radius: 12px;
+  background: linear-gradient(145deg, #edf9f6, #ffffff);
+  color: #277c68;
+  box-shadow: 0 5px 12px rgba(28, 120, 97, 0.07);
+}
+
+.psg-inline-title h2 {
+  margin: 0 0 4px;
+  color: #243631;
+  font-size: 18px;
+  font-weight: 700;
+}
+
+.psg-inline-title p {
+  margin: 0;
+  color: #7f8d8a;
+  font-size: 13px;
+}
+
+.psg-inline-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-top: 22px;
+  padding-top: 18px;
+  border-top: 1px solid #edf1f0;
+}
+
+.psg-inline-footer > span {
+  color: #8c9895;
+  font-size: 12px;
+}
+
+/* ── 04 极简空状态与几何插画（EmptyPanel · EmptyStatesFrame） ────────────── */
+.psg-empty-stage {
+  position: relative;
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 36px 24px;
+  overflow: hidden;
+  background: linear-gradient(145deg, #f8faf9, #f2f6f5);
+}
+
+.psg-empty-ambient {
+  position: absolute;
+  width: 620px;
+  height: 620px;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(75, 173, 148, 0.09), transparent 65%);
+  pointer-events: none;
+}
+
+.psg-empty-card {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  width: min(440px, 100%);
+  padding: 26px 38px 36px;
+  border: 1px solid rgba(220, 229, 227, 0.95);
+  border-radius: 18px;
+  background: rgba(255, 255, 255, 0.96);
+  text-align: center;
+  box-shadow: 0 20px 55px rgba(34, 73, 64, 0.07), inset 0 1px rgba(255, 255, 255, 0.8);
+}
+
+.psg-empty-card--modal {
+  width: 100%;
+  border: 0;
+  box-shadow: none;
+  background: transparent;
+  padding: 8px 16px 14px;
+}
+
+.psg-variant-label {
+  align-self: flex-start;
+  padding: 4px 9px;
+  border-radius: 6px;
+  background: #f0f5f4;
+  color: #7b8986;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.psg-empty-card h2,
+.psg-empty-card h4 {
+  margin: 6px 0 10px;
+  color: #253631;
+  font-size: 20px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+
+.psg-empty-card p {
+  max-width: 330px;
+  margin: 0 0 24px;
+  color: #73817e;
+  font-size: 13px;
+  line-height: 1.75;
+}
+
+.psg-empty-actions {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+}
+
+.psg-empty-illustration {
+  position: relative;
+  width: 164px;
+  height: 168px;
+  margin-top: 6px;
+}
+
+.psg-empty-illustration::before {
+  position: absolute;
+  left: 27px;
+  bottom: 24px;
+  width: 110px;
+  height: 20px;
+  border-radius: 50%;
+  background: radial-gradient(ellipse, rgba(24, 107, 91, 0.13), transparent 70%);
+  content: "";
+  filter: blur(3px);
+}
+
+.psg-orbit {
+  position: absolute;
+  border: 1px solid rgba(47, 151, 127, 0.2);
+  border-radius: 50%;
+}
+
+.psg-orbit--one {
+  width: 118px;
+  height: 118px;
+  left: 23px;
+  top: 22px;
+}
+
+.psg-orbit--two {
+  width: 84px;
+  height: 84px;
+  left: 40px;
+  top: 39px;
+  border-style: dashed;
+}
+
+.psg-illus-back {
+  position: absolute;
+  width: 66px;
+  height: 78px;
+  left: 43px;
+  top: 50px;
+  transform: rotate(-9deg);
+  border: 1px solid #d9e9e5;
+  border-radius: 10px;
+  background: #eff8f5;
+}
+
+.psg-illus-card {
+  position: absolute;
+  z-index: 2;
+  display: grid;
+  place-items: center;
+  width: 72px;
+  height: 86px;
+  left: 55px;
+  top: 41px;
+  transform: rotate(4deg);
+  border: 1px solid #bcdad2;
+  border-radius: 11px;
+  background: linear-gradient(145deg, #ffffff, #eaf6f2);
+  color: #26816c;
+  box-shadow: 0 12px 25px rgba(29, 111, 91, 0.12);
+}
+
+.psg-illus-badge {
+  position: absolute;
+  z-index: 3;
+  display: grid;
+  place-items: center;
+  width: 25px;
+  height: 25px;
+  right: 32px;
+  bottom: 36px;
+  border: 3px solid #ffffff;
+  border-radius: 50%;
+  background: #1c987a;
+  color: #ffffff;
+  box-shadow: 0 4px 10px rgba(17, 136, 106, 0.25);
+}
+
+/* ── 改选 / 加载提示 ────────────────────────────────────────────────────── */
+.psg-notice {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 0 0 14px;
+  padding: 9px 13px;
+  border-radius: 9px;
+  font-size: 12.5px;
+  line-height: 1.6;
+  background: #fef3e2;
+  border: 1px solid #f5d99a;
+  color: #92400e;
+}
+
+.psg-notice > svg {
+  flex-shrink: 0;
+  margin-top: 3px;
+}
+
+.psg-loading {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  min-height: 220px;
+  color: #667572;
+  font-size: 13px;
+}

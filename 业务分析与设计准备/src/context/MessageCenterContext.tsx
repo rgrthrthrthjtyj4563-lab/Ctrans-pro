@@ -94,7 +94,7 @@ function buildSeeds(): McMessage[] {
   return [
     // 李航（百益 · 企业管理员+区域销售经理）：任务/验收/结算跟进视角
     { id: "mc-lihang-1", recipientUserId: "u-lihang", workspaceKey: ORG_PHARMA, tab: "待办", type: "任务",
-      title: "TK-2026-0001 待服务商确认", desc: "发包已 3 天未确认，期间可撤销重发", minutesAgo: 55,
+      title: "TK-2026-0001 待服务提供方确认", desc: "发包已 3 天未确认，期间可撤销重发", minutesAgo: 55,
       unread: true, status: "pending", deadline: "已超期 2 天 · 建议跟进或撤销", level: "overdue",
       target: { page: "task-dispatch" } },
     { id: "mc-lihang-2", recipientUserId: "u-lihang", workspaceKey: ORG_PHARMA, tab: "待办", type: "结算",

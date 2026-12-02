@@ -83,7 +83,7 @@ type LifecycleViewId = "stage4" | "stage5" | "loop" | "stage6"
 
 const LIFECYCLE_STEP_NAMES = [
   "药厂发包",
-  "服务商承接",
+  "服务提供方承接",
   "任务拆解下发",
   "任务执行中",
   "结算确认",

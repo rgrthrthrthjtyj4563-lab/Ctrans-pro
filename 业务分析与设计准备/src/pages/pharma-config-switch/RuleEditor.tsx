@@ -1,28 +1,22 @@
 /**
- * 逐项规则编辑弹窗：按该规则的类型呈现数值/单位/选项/超限处理，
- * 校验服务商次数不得高于药厂统一上限；保存只写草稿。
+ * 逐项规则编辑弹窗：按该规则的类型呈现数值/单位/选项/超限处理，保存只写草稿。
  */
 import { useState } from "react"
-import { GitBranch } from "lucide-react"
 import { Button } from "../../components/Button"
 import { Modal } from "../../components/Modal"
-import { UNIFIED_OWNER, isCountRule, numberOf, type SwitchRule } from "../../data/pharmaSwitchRules"
+import { isCountRule, numberOf, type SwitchRule } from "../../data/pharmaSwitchRules"
 
 type Handling = "禁止提交" | "转人工审核" | "允许提交但不计费"
 
 interface Props {
   base: SwitchRule
   current: SwitchRule
-  unified: SwitchRule
-  ownerLabel: string
-  ownerKey: string
   scene: string
   onClose: () => void
   onSave: (rule: SwitchRule) => void
-  onInherit: () => void
 }
 
-export function RuleEditor({ base, current, unified, ownerLabel, ownerKey, scene, onClose, onSave, onInherit }: Props) {
+export function RuleEditor({ base, current, scene, onClose, onSave }: Props) {
   const count = isCountRule(base)
   const material = /照片|拜访反馈/.test(base.name) || /^(必填|选填)$/.test(base.value)
   const method = base.name === "可用拜访方式"
@@ -66,10 +60,6 @@ export function RuleEditor({ base, current, unified, ownerLabel, ownerKey, scene
   const n = Number(amount)
   let error = needsNumber && (!Number.isSafeInteger(n) || n < 1) ? "请输入大于0的整数" : ""
   if (base.name === "本月业务填报截止" && n > 28) error = "请选择1至28日，确保每个月都有该日期"
-  const unifiedCap = numberOf(unified.value)
-  if (count && ownerKey !== UNIFIED_OWNER && (unlimited ? Infinity : n) > unifiedCap) {
-    error = `不能超过药厂统一上限：${unified.value}`
-  }
   const value = method || toggle
     ? choice
     : material
@@ -111,25 +101,13 @@ export function RuleEditor({ base, current, unified, ownerLabel, ownerKey, scene
       width={620}
       footer={
         <>
-          {ownerKey !== UNIFIED_OWNER && <Button variant="ghost" onClick={onInherit}>恢复沿用药厂</Button>}
           <Button variant="outline" onClick={onClose}>取消</Button>
           <Button variant="primary" disabled={!!error} onClick={() => onSave({ ...base, value, result })}>保存到草稿</Button>
         </>
       }
     >
       <div style={{ fontSize: "var(--fs-12)", color: "var(--color-text-2)", marginTop: -6, marginBottom: 14 }}>
-        {ownerLabel} · {scene}
-      </div>
-      <div className="pcs-scope-hint">
-        <GitBranch size={18} style={{ flexShrink: 0, marginTop: 2 }} />
-        <div>
-          <strong style={{ fontSize: "var(--fs-13)" }}>{ownerKey === UNIFIED_OWNER ? "修改药厂统一规则" : "由药厂维护的服务商差异"}</strong>
-          <span>
-            {ownerKey === UNIFIED_OWNER
-              ? "沿用本规则的服务商将同步更新；已有单独配置仍保留。"
-              : `药厂统一配置：${unified.value} · ${unified.result}`}
-          </span>
-        </div>
+        {scene}
       </div>
       {count && (
         <label className="pcs-check-line">

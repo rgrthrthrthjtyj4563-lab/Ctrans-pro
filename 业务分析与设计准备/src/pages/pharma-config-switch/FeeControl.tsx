@@ -106,8 +106,6 @@ const FEE_OPTIONS: Record<string, FeeOption[]> = {
 }
 
 interface Props {
-  ownerKey: string
-  ownerLabel: string
   live: SwitchConfig
   merged: SwitchConfig
   drafts: SwitchConfig
@@ -235,8 +233,6 @@ function LinkedPrice({ onOpenPriceTable }: { onOpenPriceTable: () => void }) {
 }
 
 export function FeeControl({
-  ownerKey,
-  ownerLabel,
   live,
   merged,
   drafts,
@@ -254,12 +250,12 @@ export function FeeControl({
   /** 解析某条费用规则：基线 + 含草稿值 + 生效值 + 草稿标记（基线来自数据层目录，回退语义正确） */
   const rule = (name: string) => {
     const base = feeBaseOf(name) ?? { name, value: "—", result: "—" }
-    const current = getRule(merged, ownerKey, FEE_SCENE, base)
-    const active = getRule(live, ownerKey, FEE_SCENE, base)
-    return { base, current, active, hasDraft: hasFeeDraft(drafts, ownerKey, name) }
+    const current = getRule(merged, FEE_SCENE, base)
+    const active = getRule(live, FEE_SCENE, base)
+    return { base, current, active, hasDraft: hasFeeDraft(drafts, name) }
   }
   const draftCountOf = (names: string[]) =>
-    names.reduce((n, name) => n + (hasFeeDraft(drafts, ownerKey, name) ? 1 : 0), 0)
+    names.reduce((n, name) => n + (hasFeeDraft(drafts, name) ? 1 : 0), 0)
 
   const item = NAV_ITEMS.find((x) => x.id === nav) ?? NAV_ITEMS[0]
   const card = (name: string, title: string, sub?: string, note?: string, extra?: ReactNode) => {
@@ -494,7 +490,7 @@ export function FeeControl({
         <div className="pcs-intro-icon"><WalletCards size={21} /></div>
         <div>
           <h2>费用控制</h2>
-          <p>业务是否通过与费用是否成立分别判断，计费合并不减少已保存的业务记录。当前范围：{ownerLabel}。</p>
+          <p>业务是否通过与费用是否成立分别判断，计费合并不减少已保存的业务记录。</p>
         </div>
       </div>
       <div className="pcs-fee-workspace">

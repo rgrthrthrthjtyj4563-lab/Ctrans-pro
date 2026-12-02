@@ -1,3 +1,4 @@
+import { providerDisplayText } from "../utils/providerTerminology"
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { CSSProperties, Dispatch, DragEvent, PointerEvent as ReactPointerEvent, ReactNode, RefObject, SetStateAction } from 'react';
 import {
@@ -39,6 +40,9 @@ import { reconStatusDisplay, taskStatusDisplay } from '../constants';
 import { useDashboardLayout } from '../hooks/useDashboardLayout';
 import { useProductNames } from '../hooks/useProductNames';
 import { usePermission } from '../context/PermissionContext';
+import { enterablePharma } from '../auth/authTypes';
+import { useServingPharmas } from '../components/PharmaScopedGuard';
+import { useProviderAdmission } from './vendor-access/providerAdmission';
 import { NO_REGION_SCOPE_TITLE, NO_REGION_SCOPE_DESCRIPTION, usePharmaRegionScope } from '../hooks/usePharmaRegionScope';
 import { RESOURCE_PAGES } from '../data/permissions';
 import type { SectionSize, SectionSizeSpec } from '../utils/dashboardGrid';
@@ -359,7 +363,7 @@ function QueueTable({
                 {item.deadline}
               </div>
               <div>
-                <div style={{ fontSize: 'var(--fs-13)', color: '#344054', fontWeight: 600 }}>{item.assignee}</div>
+                <div style={{ fontSize: 'var(--fs-13)', color: '#344054', fontWeight: 600 }}>{providerDisplayText(item.assignee)}</div>
                 <div style={{ fontSize: 'var(--fs-12)', color: '#667085', marginTop: 2 }}>{item.lastAction}</div>
               </div>
               <div>
@@ -417,7 +421,7 @@ function RecentOperationsPanel({
                 <strong style={{ color: item.color }}>{item.action}</strong>
                 <span style={{ color: '#667085' }}> · {item.target}</span>
               </div>
-              <div style={{ fontSize: 'var(--fs-12)', color: '#98A2B3', marginTop: 2 }}>{item.user} · {item.time}</div>
+              <div style={{ fontSize: 'var(--fs-12)', color: '#98A2B3', marginTop: 2 }}>{providerDisplayText(item.user)} · {item.time}</div>
             </div>
           </div>
         ))}
@@ -710,7 +714,7 @@ function WorkbenchTodoPanel({
                     {todo.dueState}
                   </span>
                   <span style={{ color: '#D0D5DD' }}>·</span>
-                  <span style={{ color: '#667085' }}>{todo.owner}</span>
+                  <span style={{ color: '#667085' }}>{providerDisplayText(todo.owner)}</span>
                 </div>
               </div>
               <Button size="sm" variant={todo.overdue ? 'danger' : 'outline'} iconAfter={<ChevronRight size={13} />} onClick={() => navigate(todo.target)}>
@@ -2100,7 +2104,7 @@ function ComplianceQueuePanel({
                       {item.deadline}
                     </div>
                     <div style={{ minWidth: 0 }}>
-                      <div style={{ fontSize: 'var(--fs-12)', color: '#344054', fontWeight: 600, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{item.assignee}</div>
+                      <div style={{ fontSize: 'var(--fs-12)', color: '#344054', fontWeight: 600, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{providerDisplayText(item.assignee)}</div>
                       <div style={{ fontSize: 'var(--fs-12)', color: '#667085', marginTop: 2, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{item.lastAction}</div>
                     </div>
                     <div>
@@ -2175,7 +2179,7 @@ function RepFilingAnalysisPanel() {
             }}
           >
             <span>专员</span>
-            <span>所属服务商</span>
+            <span>所属服务提供方</span>
             <span>备案状态</span>
             <span>动作</span>
           </div>
@@ -2205,7 +2209,36 @@ function RepFilingAnalysisPanel() {
 
 
 function ProviderWorkbenchDashboard({ navigate }: { navigate: (page: PageId) => void }) {
-  const data = useMemo(() => getRoleDashboardData('服务提供商'), []);
+  const { principal, visiblePages } = usePermission();
+  const servingPharmas = useServingPharmas(principal);
+  const admission = useProviderAdmission(principal, 'dashboard');
+  const enterable = useMemo(
+    () => (servingPharmas ?? []).filter((p) => enterablePharma(p)),
+    [servingPharmas],
+  );
+  // 尚无合作关系或未获分配服务药厂时：工作台呈现本企业清爽零态引导，不展示静态假待办
+  const noBusiness = enterable.length === 0;
+
+  const rawData = useMemo(() => getRoleDashboardData('服务提供商'), []);
+  const data = useMemo<DashboardRoleData>(() => {
+    if (!noBusiness) return rawData;
+    return {
+      ...rawData,
+      subtitle:
+        admission.state?.phase === 'pending'
+          ? '准入审核进行中，通过后将自动建立合作关系；企业管理与服务提供方准入可正常使用'
+          : '这里是您所在企业的工作台，当前暂无合作药厂业务待办，可从组织与成员管理开始',
+      metrics: rawData.metrics.map((m) => ({
+        ...m,
+        value: '0',
+        delta: undefined,
+        deltaLabel: undefined,
+        urgency: undefined,
+      })),
+      queue: [],
+      insights: [],
+    };
+  }, [rawData, noBusiness, admission.state?.phase]);
   const layout = useDashboardLayout('provider', PROVIDER_SECTION_IDS, PROVIDER_DEFAULT_HIDDEN, PROVIDER_SIZE_SPECS);
   const [editing, setEditing] = useState(false);
   const exitEdit = useCallback(() => setEditing(false), []);
@@ -2260,7 +2293,35 @@ function ProviderWorkbenchDashboard({ navigate }: { navigate: (page: PageId) => 
         title: '优先处理队列',
         category: '通用',
         defaultVisible: true,
-        render: () => <QueueTable items={data.queue} navigate={navigate} />,
+        render: () =>
+          noBusiness ? (
+            <SectionCard title="我的待办" subtitle="只展示您有权处理的事项">
+              <EmptyState
+                icon={ClipboardList}
+                title="暂无待办事项"
+                description={
+                  admission.state?.phase === 'pending'
+                    ? '准入审核进度可在「服务提供方准入」中查看，审核通过后相关业务待办将显示在这里'
+                    : admission.state?.phase === 'none'
+                      ? '合作建立后，相关业务待办将显示在这里；您可先管理本企业部门与成员'
+                      : '当前账号尚未分配可用服务药厂，请联系本企业管理员配置数据范围'
+                }
+                action={
+                  admission.state?.phase === 'pending' && visiblePages.has('vendor-access') ? (
+                    <Button variant="outline" size="sm" onClick={() => navigate('vendor-access')}>
+                      查看准入进度
+                    </Button>
+                  ) : visiblePages.has('org-structure') ? (
+                    <Button variant="outline" size="sm" onClick={() => navigate('org-structure')}>
+                      管理企业成员
+                    </Button>
+                  ) : undefined
+                }
+              />
+            </SectionCard>
+          ) : (
+            <QueueTable items={data.queue} navigate={navigate} />
+          ),
       },
       {
         id: 'ai',
@@ -2338,7 +2399,7 @@ function ProviderWorkbenchDashboard({ navigate }: { navigate: (page: PageId) => 
         ),
       },
     ],
-    [data, navigate, visibleInsights, feedbacks],
+    [data, navigate, visibleInsights, feedbacks, noBusiness, admission.state?.phase, visiblePages],
   );
 
   return (

@@ -1,3 +1,4 @@
+import { providerDisplayText } from "../utils/providerTerminology"
 import { useState, useMemo, useSyncExternalStore } from 'react';
 import { CheckCircle, XCircle, Search, RotateCcw, Copy, Check, ChevronRight } from 'lucide-react';
 import { PageHeader } from '../components/PageHeader';
@@ -628,7 +629,7 @@ export function AuditLog() {
                           <div style={{ fontSize: 'var(--fs-13)', fontWeight: 500, color: 'var(--color-text-1)' }}>
                             {log.operator}
                           </div>
-                          <div style={{ fontSize: 'var(--fs-11)', color: '#9CA3AF', marginTop: 1 }}>{log.role}</div>
+                          <div style={{ fontSize: 'var(--fs-11)', color: '#9CA3AF', marginTop: 1 }}>{providerDisplayText(log.role)}</div>
                         </td>
 
                         <td style={{ padding: '10px 14px' }}>
@@ -769,7 +770,7 @@ export function AuditLog() {
               <FieldItem label="所属租户/主体" value={selected.org} />
               <FieldItem label="功能模块" value={selected.module} />
               <FieldItem label="操作人" value={selected.operator} />
-              <FieldItem label="操作角色" value={selected.role} />
+              <FieldItem label="操作角色" value={providerDisplayText(selected.role)} />
               <FieldItem label="来源 IP" value={<span style={{ fontFamily: "'JetBrains Mono', monospace" }}>{selected.ip}</span>} />
               <FieldItem
                 label="请求追踪号"

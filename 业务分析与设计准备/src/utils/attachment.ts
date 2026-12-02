@@ -50,7 +50,7 @@ function placeholderBlob(fileName: string): Blob {
     `文件名：${fileName}`,
     "",
     "本原型仅登记附件名，未存储真实文件；",
-    "正式环境中此文件为服务商上传的原始报告附件，可直接打开。",
+    "正式环境中此文件为服务提供方上传的原始报告附件，可直接打开。",
   ].join("\n")
   return new Blob([text], { type: "text/plain;charset=utf-8" })
 }

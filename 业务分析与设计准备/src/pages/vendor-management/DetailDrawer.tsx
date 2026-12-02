@@ -208,7 +208,7 @@ export function VendorDetailDrawer({ providerTenantId, pharmaTenantId, addToast,
       })),
     );
     if (res.ok) {
-      addToast({ type: 'warning', title: '已驳回退回修改', description: `${rejectDrafts.length} 项被驳回（其余 ${reviewableItems.length - rejectDrafts.length} 项通过）；服务商在原任务上修改后重新提交，通过项保留。` });
+      addToast({ type: 'warning', title: '已驳回退回修改', description: `${rejectDrafts.length} 项被驳回（其余 ${reviewableItems.length - rejectDrafts.length} 项通过）；服务提供方在原任务上修改后重新提交，通过项保留。` });
       setRejectOpen(false);
       setRejectError('');
       setVerdictDraft({});
@@ -221,7 +221,7 @@ export function VendorDetailDrawer({ providerTenantId, pharmaTenantId, addToast,
     if (!detail) return;
     const res = withdrawTask(detail.id, '');
     if (res.ok) {
-      addToast({ type: 'info', title: '任务已撤回', description: '已领取任务服务商端将立即失去权限；撤回记录经审计日志与操作历史查阅。' });
+      addToast({ type: 'info', title: '任务已撤回', description: '已领取任务服务提供方端将立即失去权限；撤回记录经审计日志与操作历史查阅。' });
       setWithdrawOpen(false);
       setWithdrawError('');
       onClose();
@@ -319,7 +319,7 @@ export function VendorDetailDrawer({ providerTenantId, pharmaTenantId, addToast,
           {reviewMode ? (
             <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
               {[
-                ['服务提供商', `${detail.vendorName || providerName}${uscc ? ` · ${uscc}` : ''}`],
+                ['服务提供方', `${detail.vendorName || providerName}${uscc ? ` · ${uscc}` : ''}`],
                 ['当前状态', <StatusTag key="st" status={detail.status} size="sm" />],
                 ['材料模板（版本快照）', `${detail.requirementSnapshot.templateName} ${detail.templateVersion}`],
               ].map(([k, v]) => (
@@ -353,10 +353,10 @@ export function VendorDetailDrawer({ providerTenantId, pharmaTenantId, addToast,
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
                   {[
                     ['药厂', detail.pharmaName],
-                    ['服务提供商', `${detail.vendorName || providerName}${uscc ? `（${uscc}）` : ''}`],
+                    ['服务提供方', `${detail.vendorName || providerName}${uscc ? `（${uscc}）` : ''}`],
                     ['材料模板（版本快照）', `${detail.requirementSnapshot.templateName} ${detail.templateVersion}（任务按创建时点快照执行）`],
                     ['任务发起时间', detail.createdAt],
-                    ['服务商发起（绑定）', detail.claimedAt],
+                    ['服务提供方发起（绑定）', detail.claimedAt],
                     ['最近提交', detail.submittedAt],
                     ['审核结论', detail.reviewedAt ? `${detail.reviewedBy} · ${detail.reviewedAt}` : undefined],
                     ['准入通过', detail.approvedAt],
@@ -374,12 +374,10 @@ export function VendorDetailDrawer({ providerTenantId, pharmaTenantId, addToast,
                     <ShieldCheck size={15} style={{ flexShrink: 0 }} />
                     已准入（长期有效，不设有效期起止）
                     {rel?.status === 'active'
-                      ? '；当前合作关系生效中'
-                      : rel?.status === 'paused'
-                        ? '；当前合作关系已暂停'
-                        : rel?.status === 'terminated'
-                          ? '；原合作关系已终止'
-                          : ''}。
+                      ? '；当前合作中'
+                      : rel?.status === 'stopped'
+                        ? '；当前合作已停止'
+                        : ''}。
                   </div>
                 )}
               </div>
@@ -415,7 +413,7 @@ export function VendorDetailDrawer({ providerTenantId, pharmaTenantId, addToast,
                 itemExtra={verdictExtraOf}
               />
             ) : (
-              <EmptyState icon={FileText} title="服务商尚未提交材料" description="服务商提交的材料将出现在此处。" />
+              <EmptyState icon={FileText} title="服务提供方尚未提交材料" description="服务提供方提交的材料将出现在此处。" />
             )
           ) : (
             <div style={{ padding: '12px 16px', borderRadius: 8, background: '#F9FAFB', border: '1px solid var(--color-border)', fontSize: 'var(--fs-13)', color: 'var(--color-text-2)', lineHeight: 1.7 }}>
@@ -436,7 +434,7 @@ export function VendorDetailDrawer({ providerTenantId, pharmaTenantId, addToast,
                 }
               />
               <div style={{ padding: '8px 12px', borderRadius: 6, background: '#FEF8EE', border: '1px solid #F5D99A', fontSize: 'var(--fs-12)', color: '#92400E' }}>
-                核查项仅审核方可见，服务商全程不可见；勾选仅作核对记录，不落库。
+                核查项仅审核方可见，服务提供方全程不可见；勾选仅作核对记录，不落库。
               </div>
               {checklistBlocks.map(({ item, points }) => (
                 <div key={item.key}>
@@ -479,7 +477,7 @@ export function VendorDetailDrawer({ providerTenantId, pharmaTenantId, addToast,
         </div>
       ) : (
         <div style={{ paddingTop: 16, minHeight: 200 }}>
-          <EmptyState icon={ClipboardCheck} title="无平台准入任务" description="该服务商未经本厂线上准入流程（外部导入或历史数据）。" />
+          <EmptyState icon={ClipboardCheck} title="无平台准入任务" description="该服务提供方未经本厂线上准入流程（外部导入或历史数据）。" />
         </div>
       )}
 
@@ -524,12 +522,12 @@ export function VendorDetailDrawer({ providerTenantId, pharmaTenantId, addToast,
               <div style={{ padding: '11px 14px', borderRadius: 8, background: '#FEF3E2', border: '1px solid #F5D99A', lineHeight: 1.8 }}>
                 <div style={{ fontSize: 'var(--fs-13)', fontWeight: 700, color: '#92400E' }}>还差最后一步：品种授权</div>
                 <div style={{ fontSize: 'var(--fs-12)', color: '#92400E' }}>
-                  该服务商还没有品种授权，暂时无法承接本厂任何业务；配置品种授权后即可正常开展合作。
+                  该服务提供方还没有品种授权，暂时无法承接本厂任何业务；配置品种授权后即可正常开展合作。
                 </div>
               </div>
             ) : (
               <div style={{ padding: '11px 14px', borderRadius: 8, background: '#E6F5ED', border: '1px solid #C8E9D6', fontSize: 'var(--fs-13)', color: '#248A5A' }}>
-                品种授权已配置，该服务商可直接承接本厂业务。
+                品种授权已配置，该服务提供方可直接承接本厂业务。
               </div>
             )}
             {(() => {
@@ -542,7 +540,7 @@ export function VendorDetailDrawer({ providerTenantId, pharmaTenantId, addToast,
               }
               return (
                 <div style={{ marginTop: 10, padding: '12px 14px', borderRadius: 8, background: '#F9FAFB', border: '1px solid var(--color-border)', lineHeight: 1.8 }}>
-                  <div style={{ fontSize: 'var(--fs-13)', fontWeight: 700, color: 'var(--color-text-1)' }}>服务商已完成准入</div>
+                  <div style={{ fontSize: 'var(--fs-13)', fontWeight: 700, color: 'var(--color-text-1)' }}>服务提供方已完成准入</div>
                   <div style={{ fontSize: 'var(--fs-13)', color: 'var(--color-text-1)', marginTop: 2 }}>下一步，归档双方已签署的合作合同</div>
                   <div style={{ fontSize: 'var(--fs-12)', color: 'var(--color-text-2)' }}>
                     可在此上传归档双方已签署的合作合同，作为合作留档与后续审计依据；未归档不影响先配置品种授权。
@@ -563,7 +561,7 @@ export function VendorDetailDrawer({ providerTenantId, pharmaTenantId, addToast,
               确认通过「{detail?.vendorName || providerName}」的准入任务？
             </div>
             <div style={{ marginTop: 10, padding: '9px 12px', borderRadius: 6, background: 'var(--color-brand-subtle)', fontSize: 'var(--fs-12)', color: 'var(--color-brand)', lineHeight: 1.7 }}>
-              确认即通过，<strong>不填任何日期</strong>——准入不设有效期起止，通过后长期有效；通过后该服务商的合作关系自动生效（来源：准入审核通过），品种业务授权可在「业务授权」中配置。
+              确认即通过，<strong>不填任何日期</strong>——准入不设有效期起止，通过后长期有效；通过后该服务提供方的合作关系自动生效（来源：准入审核通过），品种业务授权可在「业务授权」中配置。
             </div>
           </div>
         )}

@@ -333,7 +333,7 @@ export function PersonalAllocationDetail({
               {(activeSpecialists ?? []).filter((n) => n !== reassignRow.specialist)
                 .length === 0 && (
                 <span style={{ fontSize: "var(--fs-13)", color: "#C73A3A" }}>
-                  本服务商暂无其他有效成员可接手；请先在「用户管理」为合资格人员建档或恢复成员身份。
+                  本服务提供方暂无其他有效成员可接手；请先在「用户管理」为合资格人员建档或恢复成员身份。
                 </span>
               )}
             </div>

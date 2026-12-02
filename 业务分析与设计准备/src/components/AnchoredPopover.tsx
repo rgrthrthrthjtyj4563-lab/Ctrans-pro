@@ -76,7 +76,10 @@ export function AnchoredPopover({
       if (matchWidth) panel.style.width = `${r.width}px`;
       const below = vh - r.bottom - EDGE;
       const above = r.top - EDGE;
-      const up = panel.offsetHeight + GAP > below && above > below;
+      // 以「限高后的高度」判断放不放得下：下方能容纳限高面板就向下展开；放不下、且上方更宽裕才向上。
+      // （若用不限高的自然高度，选项多的下拉永远「放不下」，会在弹窗里向上弹开、盖住弹窗上半部分）
+      const wanted = Math.min(panel.offsetHeight, maxHeight) + GAP;
+      const up = wanted > below && above > below;
 
       panel.style.left = `${Math.max(EDGE, Math.min(r.left, vw - EDGE - panel.offsetWidth))}px`;
       panel.style.transformOrigin = up ? 'bottom center' : 'top center';

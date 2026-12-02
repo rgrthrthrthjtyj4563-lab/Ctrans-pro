@@ -87,6 +87,6 @@ describe("takeoverWorkloadOnTask · 在途旧单接手/改派", () => {
     })
     expect(r.ok).toBe(false)
     if (r.ok) return
-    expect(r.error).toContain("不是本服务商有效成员")
+    expect(r.error).toContain("不是本服务提供方有效成员")
   })
 })

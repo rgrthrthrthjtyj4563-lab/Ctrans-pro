@@ -54,15 +54,15 @@ function stepStateOf(
 
   const steps = [
     { label: "发包", owner: "药厂", status: "done" as const },
-    { label: "确认", owner: "服务提供商", status: confirm },
+    { label: "确认", owner: "服务提供方", status: confirm },
     {
       label: "执行分配",
-      owner: promo ? "服务提供商 / 工作组" : "—",
+      owner: promo ? "服务提供方 / 工作组" : "—",
       status: assign,
     },
     {
       label: "执行完成",
-      owner: promo ? "服务专员" : "服务提供商",
+      owner: promo ? "服务专员" : "服务提供方",
       status: execute,
     },
     {
@@ -70,7 +70,7 @@ function stepStateOf(
       owner:
         settle === "current" && task.reconStatus === "对账中"
           ? "药厂"
-          : "服务提供商 → 药厂",
+          : "服务提供方 → 药厂",
       status: settle,
     },
   ]

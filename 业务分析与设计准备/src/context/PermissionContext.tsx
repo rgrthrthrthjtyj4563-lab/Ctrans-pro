@@ -769,7 +769,7 @@ export function PermissionProvider({ principal, children }: { principal: AuthPri
       const grantable = new Set(grantablePharmasForProvider(principalTenantId));
       const over = legacyPharmaIds.filter(id => !grantable.has(id));
       if (over.length > 0) {
-        return { ok: false, error: `「${over.map(id => orgs.find(o => o.id === id)?.name ?? id).join('、')}」当前合作未生效或业务授权已失效，服务商内部授权不能扩大药厂授予的范围` };
+        return { ok: false, error: `「${over.map(id => orgs.find(o => o.id === id)?.name ?? id).join('、')}」当前合作未生效或业务授权已失效，服务提供方内部授权不能扩大药厂授予的范围` };
       }
       if (legacyVarietyNames && legacyVarietyNames.length > 0) {
         const allowed = new Set(
@@ -777,7 +777,7 @@ export function PermissionProvider({ principal, children }: { principal: AuthPri
         );
         const badVariety = legacyVarietyNames.filter(v => !allowed.has(v));
         if (badVariety.length > 0) {
-          return { ok: false, error: `品种「${badVariety.join('、')}」不在药厂授予本服务商的有效品种范围内，不能授予员工` };
+          return { ok: false, error: `品种「${badVariety.join('、')}」不在药厂授予本服务提供方的有效品种范围内，不能授予员工` };
         }
       }
       derivedRegions = derivedRegionCodesOfScope(principalTenantId, legacyPharmaIds, legacyVarietyNames);
@@ -908,7 +908,7 @@ export function PermissionProvider({ principal, children }: { principal: AuthPri
         );
         const badVariety = legacyVarietyNames.filter(v => !allowed.has(v));
         if (badVariety.length > 0) {
-          return { ok: false, error: `品种「${badVariety.join('、')}」不在药厂授予本服务商的有效品种范围内，不能授予员工` };
+          return { ok: false, error: `品种「${badVariety.join('、')}」不在药厂授予本服务提供方的有效品种范围内，不能授予员工` };
         }
       }
       derivedRegions = derivedRegionCodesOfScope(principalTenantId, legacyPharmaIds, legacyVarietyNames);
@@ -1801,7 +1801,7 @@ export function PermissionProvider({ principal, children }: { principal: AuthPri
   const setDepartmentBizScope = useCallback((input: { orgId: string; bizScope: BizScopeItem[] | null; reason?: string }) => {
     if (preview) return { ok: false, error: '预览模式禁止写操作' };
     if (realm !== 'TENANT' || !principalTenantId || principalTenantKind !== 'provider') {
-      return { ok: false, error: '部门业务承接范围仅服务商租户可配置' };
+      return { ok: false, error: '部门业务承接范围仅服务提供方租户可配置' };
     }
     const current = orgs.find(o => o.id === input.orgId);
     if (!current) return { ok: false, error: '部门不存在' };

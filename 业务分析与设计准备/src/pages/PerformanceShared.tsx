@@ -218,7 +218,7 @@ export function Stage1FormModal({
       <ErrorBox msg={err} />
       <div style={{ fontSize: 11.5, color: "#667085", marginTop: 10 }}>
         质量系数 = 实发金额 ÷ 默认金额，须在 {rule.coefMin.toFixed(2)} –{" "}
-        {rule.coefMax.toFixed(2)} 之间（含边界）。默认或实发金额 ≤ 0 时不能提交。质量系数校验仅用于阶段一（服务商给工作组打绩效）。
+        {rule.coefMax.toFixed(2)} 之间（含边界）。默认或实发金额 ≤ 0 时不能提交。质量系数校验仅用于阶段一（服务提供方给工作组打绩效）。
       </div>
     </Modal>
   )
@@ -235,7 +235,7 @@ export function SpecialistFormModal({
 }: {
   open: boolean
   record: SpecialistRecord | null
-  operator: "工作组" | "服务商"
+  operator: "工作组" | "服务提供方"
   onClose: () => void
   onSubmit: (actual: number, evaluation: Evaluation) => void
 }) {
@@ -520,7 +520,7 @@ export function BatchDetailModal({
         rows={[
           ["考核月份", `${batch.month.replace("-", "年")}月`],
           ["品种", <ProductText name={batch.variety} fallback="—" />],
-          ["服务商", batch.provider],
+          ["服务提供方", batch.provider],
           [
             "被评价对象",
             isDirect ? `直达专员 ×${batch.directCount ?? records.length}` : batch.group,
@@ -676,7 +676,7 @@ export function SpecialistDetailModal({
         rows={[
           ["考核月份", `${record.month.replace("-", "年")}月`],
           ["品种", <ProductText name={record.variety} fallback="—" />],
-          ["服务提供商", record.provider],
+          ["服务提供方", record.provider],
           ["被评价方", `${record.specialist}（${record.group ?? "直达"}）`],
         ]}
       />

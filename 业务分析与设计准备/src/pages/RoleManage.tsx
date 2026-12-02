@@ -848,7 +848,7 @@ function RoleDetail(props: RoleDetailProps) {
     if (a.bizScopeMode === 'inherit_org') return `继承部门（${deptNameOf(a.userId)}）`;
     if (a.bizScopeMode === 'custom') return `个人指定 ${(a.bizScopes ?? []).length} 家药厂`;
     if (a.pharmaTenantIds?.length) return `承接 ${a.pharmaTenantIds.length} 家药厂${a.varietyNames?.length ? ` · ${a.varietyNames.length} 品种` : ''}`;
-    return '全服务商（管理员）';
+    return '全服务提供方（管理员）';
   };
 
   /* ── 授予成员（支持预选，用于历史记录「重新授予」） ── */
@@ -1629,7 +1629,7 @@ function RoleDetail(props: RoleDetailProps) {
                       />
                       <span>
                         <b>个人指定（只收窄不扩大）</b>
-                        <span>在药厂授权给本服务商的范围内，按药厂 → 品种 → 区域收窄</span>
+                        <span>在药厂授权给本服务提供方的范围内，按药厂 → 品种 → 区域收窄</span>
                       </span>
                     </label>
                   </div>

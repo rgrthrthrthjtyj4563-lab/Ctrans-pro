@@ -54,12 +54,13 @@ const statusConfig: Record<string, { label: string; fg: string; bg: string; dot:
   '审核中': { label: '审核中', fg: '#2F6BCE', bg: '#EBF2FE', dot: '#2F6BCE' },
   // 准入任务（准入码制，2026-09-21）
   '待领取': { label: '待领取', fg: '#2F6BCE', bg: '#EBF2FE', dot: '#2F6BCE' },
-  '待服务商提交': { label: '待服务商提交', fg: '#C77A16', bg: '#FEF3E2', dot: '#C77A16' },
+  '待服务商提交': { label: '待服务提供方提交', fg: '#C77A16', bg: '#FEF3E2', dot: '#C77A16' },
   '已准入': { label: '已准入', fg: '#248A5A', bg: '#E6F5ED', dot: '#248A5A' },
   '已撤回': { label: '已撤回', fg: '#6B7280', bg: '#F3F4F6', dot: '#9CA3AF' },
   '已失效': { label: '已失效', fg: '#6B7280', bg: '#F3F4F6', dot: '#9CA3AF' },
-  // 服务商管理 · 统一主体行状态（2026-10-20 整合改造）
+  // 服务商管理 · 统一主体行状态（2026-12-01 合作关系二态收口：合作中 / 已停止）
   '合作中': { label: '合作中', fg: '#248A5A', bg: '#E6F5ED', dot: '#248A5A' },
+  '已停止': { label: '已停止', fg: '#667085', bg: '#F3F4F6', dot: '#98A2B3' },
   '已暂停': { label: '已暂停', fg: '#C77A16', bg: '#FEF3E2', dot: '#C77A16' },
   '已终止': { label: '已终止', fg: '#C73A3A', bg: '#FEECEC', dot: '#C73A3A' },
   '待补充': { label: '待补充', fg: '#C77A16', bg: '#FEF3E2', dot: '#C77A16' },

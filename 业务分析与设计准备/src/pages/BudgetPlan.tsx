@@ -195,7 +195,7 @@ export function BudgetPlanPage({ addToast, currentRole, navigate }: Props) {
     <div style={{ display: 'flex', flexDirection: 'column', height: '100%' }}>
       <PageHeader
         title="预算计划"
-        description="预算行 = 年度 + 服务商 + 品种集合 + 地区集合。差异 = 年度预算金额 − 实际结算金额。某月该服务商有任务进入「执行中」时，该月预算冻结。"
+        description="预算行 = 年度 + 服务提供方 + 品种集合 + 地区集合。差异 = 年度预算金额 − 实际结算金额。某月该服务提供方有任务进入「执行中」时，该月预算冻结。"
         actions={canWrite ? (
           <Button variant="primary" size="md" icon={<Plus size={14} />} onClick={openCreate}>新建预算</Button>
         ) : undefined}
@@ -205,7 +205,7 @@ export function BudgetPlanPage({ addToast, currentRole, navigate }: Props) {
         <FilterBar
           fields={[
             { id: 'year', label: '年度', type: 'select', options: [{ value: '2026', label: '2026' }, { value: '2027', label: '2027' }] },
-            { id: 'provider', label: '服务商', type: 'select', options: providers.map((p) => ({ value: p, label: p })) },
+            { id: 'provider', label: '服务提供方', type: 'select', options: providers.map((p) => ({ value: p, label: p })) },
             { id: 'variety', label: '品种', type: 'select', options: varietyNameOptions(varieties, names) },
             { id: 'region', label: '地区', type: 'select', options: regionOptions },
           ]}
@@ -217,7 +217,7 @@ export function BudgetPlanPage({ addToast, currentRole, navigate }: Props) {
 
         <div style={{ display: 'flex', gap: 12, marginBottom: 12 }}>
           <StatCard label="年度预算合计" value={formatCNY(yearTotal)} tone="brand" hint={`${rows.length} 行预算`} />
-          <StatCard label="实际结算金额合计" value={formatCNY(actualTotal)} tone="brand" hint="已确认结算单，按服务商×品种×地区×服务月份落回" />
+          <StatCard label="实际结算金额合计" value={formatCNY(actualTotal)} tone="brand" hint="已确认结算单，按服务提供方×品种×地区×服务月份落回" />
           <StatCard
             label="差异（年度预算 − 实际结算）"
             value={`${diff > 0 ? '+' : ''}${formatCNY(diff)}`}
@@ -230,14 +230,14 @@ export function BudgetPlanPage({ addToast, currentRole, navigate }: Props) {
           <table style={{ width: '100%', borderCollapse: 'collapse', minWidth: 1100 }}>
             <thead>
               <tr>
-                {['年度', '品种', '地区', '服务商', '年度预算金额', '实际结算金额', '差异', '操作'].map((h) => (
-                  <th key={h} style={['年度', '品种', '地区', '服务商', '操作'].includes(h) ? { ...th, textAlign: 'left' } : th}>{h}</th>
+                {['年度', '品种', '地区', '服务提供方', '年度预算金额', '实际结算金额', '差异', '操作'].map((h) => (
+                  <th key={h} style={['年度', '品种', '地区', '服务提供方', '操作'].includes(h) ? { ...th, textAlign: 'left' } : th}>{h}</th>
                 ))}
               </tr>
             </thead>
             <tbody>
               {rows.length === 0 ? (
-                <tr><td colSpan={8}><EmptyState title="暂无预算行" description="点击右上角「新建预算」，按 年度+服务商+品种集合+地区集合 录入。" /></td></tr>
+                <tr><td colSpan={8}><EmptyState title="暂无预算行" description="点击右上角「新建预算」，按 年度+服务提供方+品种集合+地区集合 录入。" /></td></tr>
               ) : rows.map((p) => {
                 const actual = actualAmountOf(p, tasks);
                 const rowDiff = budgetDiffOf(p, tasks);
@@ -297,29 +297,29 @@ export function BudgetPlanPage({ addToast, currentRole, navigate }: Props) {
             </select>
           </label>
           <label style={{ display: 'block' }}>
-            <div style={{ fontSize: 'var(--fs-12)', color: '#667085', marginBottom: 6 }}>服务商</div>
+            <div style={{ fontSize: 'var(--fs-12)', color: '#667085', marginBottom: 6 }}>服务提供方</div>
             <select value={fProvider} onChange={(e) => onPickProvider(e.target.value)} style={inputStyle}>
-              <option value="">请选择服务商</option>
+              <option value="">请选择服务提供方</option>
               {providers.map((p) => <option key={p} value={p}>{p}</option>)}
             </select>
           </label>
           <label style={{ display: 'block', gridColumn: '1 / -1' }}>
-            <div style={{ fontSize: 'var(--fs-12)', color: '#667085', marginBottom: 6 }}>覆盖品种（多选，须在该服务商授权范围内）</div>
+            <div style={{ fontSize: 'var(--fs-12)', color: '#667085', marginBottom: 6 }}>覆盖品种（多选，须在该服务提供方授权范围内）</div>
             <ChipSelect
               options={createVarietyOpts}
               labelOf={names.of}
               value={fVarieties}
               onChange={setFVarieties}
-              placeholder={fProvider ? '该服务商暂无授权品种' : '请先选择服务商'}
+              placeholder={fProvider ? '该服务提供方暂无授权品种' : '请先选择服务提供方'}
             />
           </label>
           <label style={{ display: 'block', gridColumn: '1 / -1' }}>
-            <div style={{ fontSize: 'var(--fs-12)', color: '#667085', marginBottom: 6 }}>覆盖地区（多选，须在该服务商授权范围内）</div>
+            <div style={{ fontSize: 'var(--fs-12)', color: '#667085', marginBottom: 6 }}>覆盖地区（多选，须在该服务提供方授权范围内）</div>
             <ChipSelect
               options={authorizedRegions.length ? authorizedRegions : []}
               value={fRegions}
               onChange={setFRegions}
-              placeholder={fProvider ? '该服务商暂无授权地区' : '请先选择服务商'}
+              placeholder={fProvider ? '该服务提供方暂无授权地区' : '请先选择服务提供方'}
             />
           </label>
           <label style={{ display: 'block' }}>
@@ -378,7 +378,7 @@ export function BudgetPlanPage({ addToast, currentRole, navigate }: Props) {
         )}
         {!editYearLocked && editFrozen.length > 0 && (
           <div style={{ padding: '8px 12px', background: '#FEF3E2', border: '1px solid #FDE68A', borderRadius: 6, color: '#C77A16', fontSize: 'var(--fs-13)', marginBottom: 10 }}>
-            {editFrozen.map((m) => `${m}月`).join('、')} 该服务商有任务执行中，月度预算已冻结；年度预算与未执行月份可改。
+            {editFrozen.map((m) => `${m}月`).join('、')} 该服务提供方有任务执行中，月度预算已冻结；年度预算与未执行月份可改。
           </div>
         )}
         <div style={{ fontSize: 'var(--fs-12)', color: '#667085', marginBottom: 12 }}>

@@ -155,7 +155,7 @@ export function ContractProvider({ children }: { children: ReactNode }) {
         action: '删除合同',
         target: target.contractFileName ?? contractId,
         resource: 'contract-management.delete',
-        reason: '删除已归档合同，该服务商恢复为待上传',
+        reason: '删除已归档合同，该服务提供方恢复为待上传',
         beforeSummary: `归档状态：已归档 · ${target.uploadedAt ?? ''}`,
         afterSummary: '已恢复待上传',
       });

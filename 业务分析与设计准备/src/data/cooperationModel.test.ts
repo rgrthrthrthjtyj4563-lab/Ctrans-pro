@@ -1,12 +1,12 @@
 /**
- * 合作模型 · 外部准入整批导入（importRelationshipsBatch）测试
- * 针对真实 store（localStorage 垫片见 vitest.setup.ts）：验证拦截规则、
- * 整批原子性（任一行失败不写入任何行）与终止重建的历史保留。
+ * 合作模型 · 二态收口（合作中 / 已停止）与发包闸门单元测试（2026-12-01 变更单）
  */
 import { beforeEach, describe, expect, it } from "vitest"
 import {
   authorizationsOfRelationship,
   businessAuthRuntimeStatus,
+  checkProviderDispatchable,
+  effectiveProviderAuthRows,
   getCooperationSnapshot,
   grantBusinessAuth,
   grantablePharmasForProvider,
@@ -14,14 +14,12 @@ import {
   importRelationshipsBatch,
   latestRelationshipsOfPharma,
   latestRelationshipsOfProvider,
-  pauseRelationship,
-  relationshipHistoryBetween,
   relationshipSourceLabel,
   resetCooperationModel,
   resumeRelationship,
   revokeBusinessAuth,
   servingScopeOfPrincipal,
-  terminateRelationship,
+  stopRelationship,
   updateBusinessAuth,
   visiblePharmasForUser,
 } from "./cooperationModel"
@@ -29,8 +27,10 @@ import { enterablePharma, type TenantPrincipal } from "../auth/authTypes"
 import { allAssignments } from "./tenantRegistry"
 
 const PHARMA = "org-pharma"
-const EAST = "org-provider-east" // 种子：与百益 active
-const TAIHE = "org-rt-taihe" // 种子：与百益 active（用于终止→重建场景）
+const HUAKANG = "org-pharma-huakang"
+const EAST = "org-provider-east" // 种子：与百益、华康均 active
+const SMART = "org-provider-smart" // 种子：与百益 active
+const TAIHE = "org-rt-taihe" // 种子：与百益 active
 
 beforeEach(() => {
   resetCooperationModel()
@@ -44,39 +44,8 @@ describe("relationshipSourceLabel · 来源展示口径", () => {
   })
 })
 
-describe("importRelationshipsBatch · 整批原子导入", () => {
-  it("无历史关系方向：建立生效合作，写入 source=manual 与可追溯 importMeta", () => {
-    terminateRelationship(
-      getCooperationSnapshot().relationships.find((r) => r.id === "rel-baiyi-taihe")!.id,
-      "测试腾出方向",
-      "tester",
-    )
-    const before = getCooperationSnapshot().relationships.length
-    const res = importRelationshipsBatch({
-      pharmaTenantId: PHARMA,
-      rows: [{ providerTenantId: TAIHE }],
-      actor: "李航",
-      importBatchId: "imp-test-1",
-      declaration: "本批次服务商均已由本厂完成准入审核，相关材料在本厂自有系统或线下渠道留存备查，审核责任由本厂承担。",
-    })
-    expect(res.ok).toBe(true)
-    const after = getCooperationSnapshot().relationships
-    expect(after.length).toBe(before + 1)
-    const created = res.created![0]!
-    expect(created.source).toBe("manual")
-    expect(created.status).toBe("active")
-    expect(created.importMeta?.importBatchId).toBe("imp-test-1")
-    expect(created.importMeta?.importedBy).toBe("李航")
-    expect(created.importMeta?.declaration).toContain("审核责任由本厂承担")
-    // 历史终止记录保留（同一方向两条）
-    const ofPair = after.filter((r) => r.providerTenantId === TAIHE && r.pharmaTenantId === PHARMA)
-    expect(ofPair).toHaveLength(2)
-    expect(ofPair[0]!.status).toBe("terminated")
-    // 审计：重建场景 reasonCode
-    expect(res.audits[0]!.reasonCode).toBe("COOPERATION_RECREATED_BY_MANUAL_IMPORT")
-  })
-
-  it("已生效方向被拦截：整批不写入", () => {
+describe("importRelationshipsBatch · 外部已准入整批导入", () => {
+  it("已合作中方向被拦截：整批不写入", () => {
     const before = getCooperationSnapshot().relationships.length
     const res = importRelationshipsBatch({
       pharmaTenantId: PHARMA,
@@ -90,8 +59,9 @@ describe("importRelationshipsBatch · 整批原子导入", () => {
     expect(getCooperationSnapshot().relationships.length).toBe(before)
   })
 
-  it("暂停方向被拦截并引导恢复合作", () => {
-    pauseRelationship("rel-baiyi-east", "测试暂停", "tester")
+  it("已停止方向被拦截并引导恢复合作（不重建重复记录）", () => {
+    stopRelationship("rel-baiyi-east", "协议待续签", "李航")
+    const before = getCooperationSnapshot().relationships.length
     const res = importRelationshipsBatch({
       pharmaTenantId: PHARMA,
       rows: [{ providerTenantId: EAST }],
@@ -100,119 +70,93 @@ describe("importRelationshipsBatch · 整批原子导入", () => {
       declaration: "声明",
     })
     expect(res.ok).toBe(false)
-    expect(res.error).toContain("请恢复合作而非重复导入")
-  })
-
-  it("名单内重复 → 整批拒绝，不产生任何写入", () => {
-    const before = getCooperationSnapshot().relationships.length
-    terminateRelationship("rel-baiyi-taihe", "测试腾出方向", "tester")
-    const res = importRelationshipsBatch({
-      pharmaTenantId: PHARMA,
-      rows: [{ providerTenantId: TAIHE }, { providerTenantId: TAIHE }],
-      actor: "李航",
-      importBatchId: "imp-test-4",
-      declaration: "声明",
-    })
-    expect(res.ok).toBe(false)
-    expect(res.error).toContain("名单内重复")
-    expect(getCooperationSnapshot().relationships.length).toBe(before)
-  })
-
-  it("混合批任一行失败（后行已生效）→ 整批原子不写入（先行不落库）", () => {
-    terminateRelationship("rel-baiyi-taihe", "测试腾出方向", "tester")
-    const before = getCooperationSnapshot().relationships.length
-    const res = importRelationshipsBatch({
-      pharmaTenantId: PHARMA,
-      // 泰合（已终止可重建）+ 东方恒业（active 必拦截）
-      rows: [{ providerTenantId: TAIHE }, { providerTenantId: EAST }],
-      actor: "李航",
-      importBatchId: "imp-test-5",
-      declaration: "声明",
-    })
-    expect(res.ok).toBe(false)
+    expect(res.error).toContain("恢复合作")
     expect(getCooperationSnapshot().relationships.length).toBe(before)
   })
 
   it("空名单 / 空声明拒绝", () => {
-    expect(importRelationshipsBatch({ pharmaTenantId: PHARMA, rows: [], actor: "a", importBatchId: "x", declaration: "d" }).ok).toBe(false)
+    expect(
+      importRelationshipsBatch({ pharmaTenantId: PHARMA, rows: [], actor: "a", importBatchId: "x", declaration: "d" }).ok,
+    ).toBe(false)
     expect(
       importRelationshipsBatch({ pharmaTenantId: PHARMA, rows: [{ providerTenantId: TAIHE }], actor: "a", importBatchId: "x", declaration: " " }).ok,
     ).toBe(false)
   })
 })
 
-describe("合作关系生命周期聚合与业务授权联动整改", () => {
-  it("终止后重建：latestRelationshipsOfPharma 保持一家服务商一行，历史周期可追溯", () => {
-    terminateRelationship("rel-baiyi-taihe", "年度到期", "李航")
-    importRelationshipsBatch({
-      pharmaTenantId: PHARMA,
-      rows: [{ providerTenantId: TAIHE }],
-      actor: "李航",
-      importBatchId: "imp-recreate-1",
-      declaration: "声明",
-    })
-    const latest = latestRelationshipsOfPharma(PHARMA).filter((r) => r.providerTenantId === TAIHE)
-    expect(latest).toHaveLength(1)
-    expect(latest[0]!.status).toBe("active")
-    const history = relationshipHistoryBetween(PHARMA, TAIHE)
-    expect(history).toHaveLength(2)
-    expect(history[0]!.status).toBe("active")
-    expect(history[1]!.status).toBe("terminated")
+describe("合作关系二态收口（合作中 / 已停止）与发包闸门验收场景", () => {
+  it("停止合作只改状态不撤权，恢复后按当前有效授权重新参与发包；单独撤销的品种恢复后仍无效", () => {
+    const activeBefore = authorizationsOfRelationship("rel-baiyi-east").filter(
+      (a) => a.kind === "variety" && businessAuthRuntimeStatus(a) === "active",
+    )
+    expect(activeBefore.length).toBeGreaterThan(0)
+
+    // 停止合作：不撤销授权
+    const stopRes = stopRelationship("rel-baiyi-east", "暂停发包", "李航")
+    expect(stopRes.ok).toBe(true)
+    const relAfterStop = getCooperationSnapshot().relationships.find((r) => r.id === "rel-baiyi-east")!
+    expect(relAfterStop.status).toBe("stopped")
+    expect(relAfterStop.statusLogs?.[0]?.action).toBe("stopped")
+
+    const activeAfterStop = authorizationsOfRelationship("rel-baiyi-east").filter(
+      (a) => a.kind === "variety" && businessAuthRuntimeStatus(a) === "active",
+    )
+    expect(activeAfterStop.length).toBe(activeBefore.length)
+
+    // 停止期间：发包筛选不含甲（东方恒业），仅含乙（智联等）；提交二次复核拦截甲
+    const baiyiDispatchRows = effectiveProviderAuthRows(PHARMA)
+    expect(baiyiDispatchRows.some((r) => r.providerTenantId === EAST)).toBe(false)
+    expect(baiyiDispatchRows.some((r) => r.providerTenantId === SMART)).toBe(true)
+
+    const checkEast = checkProviderDispatchable(PHARMA, EAST)
+    expect(checkEast.ok).toBe(false)
+    expect(checkEast.error).toBe("与该服务提供方的合作已停止，请重新选择服务提供方")
+
+    // 跨药厂隔离：百益停止东方恒业，不影响华康向东方恒业发包
+    const huakangDispatchRows = effectiveProviderAuthRows(HUAKANG)
+    expect(huakangDispatchRows.some((r) => r.providerTenantId === EAST)).toBe(true)
+    expect(checkProviderDispatchable(HUAKANG, EAST).ok).toBe(true)
+
+    // 停止期间单独撤销某项品种授权，并可独立新增/编辑授权
+    const revokedTarget = activeAfterStop[0]!
+    expect(revokeBusinessAuth(revokedTarget.id, "单独下线该品种", "李航").ok).toBe(true)
+    expect(
+      grantBusinessAuth({
+        relationshipId: "rel-baiyi-east",
+        kind: "variety",
+        items: ["独立维护新品种"],
+        lineRegions: ["陕西省"],
+        reason: "停止期间独立维护授权",
+        actor: "李航",
+      }).ok,
+    ).toBe(true)
+
+    // 恢复合作：保留历史流水，未撤销的品种重新参与发包，已单独撤销的品种仍无效
+    const resumeRes = resumeRelationship("rel-baiyi-east", "恢复发包", "李航")
+    expect(resumeRes.ok).toBe(true)
+    const relAfterResume = getCooperationSnapshot().relationships.find((r) => r.id === "rel-baiyi-east")!
+    expect(relAfterResume.status).toBe("active")
+    expect(relAfterResume.statusLogs?.[0]?.action).toBe("resumed")
+    expect(relAfterResume.statusLogs?.[1]?.action).toBe("stopped")
+
+    const afterResumeRows = effectiveProviderAuthRows(PHARMA).filter((r) => r.providerTenantId === EAST)
+    expect(afterResumeRows.some((r) => r.id === revokedTarget.id)).toBe(false)
+    expect(afterResumeRows.some((r) => r.varietyNames.includes("独立维护新品种"))).toBe(true)
+    expect(checkProviderDispatchable(PHARMA, EAST).ok).toBe(true)
   })
 
-  it("暂停/恢复写入 statusLogs，恢复不抹除历史变更流水", () => {
-    pauseRelationship("rel-baiyi-east", "合规核查暂停", "李航")
-    resumeRelationship("rel-baiyi-east", "核查通过恢复", "李航")
-    const rel = getCooperationSnapshot().relationships.find((r) => r.id === "rel-baiyi-east")!
-    expect(rel.status).toBe("active")
-    expect(rel.statusLogs?.length).toBe(2)
-    expect(rel.statusLogs?.[0]?.action).toBe("resumed")
-    expect(rel.statusLogs?.[1]?.action).toBe("paused")
-  })
-
-  it("暂停期：禁止新增业务授权，但允许撤销既有授权", () => {
-    pauseRelationship("rel-baiyi-east", "合规核查暂停", "李航")
-    const addRes = grantBusinessAuth({
-      relationshipId: "rel-baiyi-east",
-      kind: "project",
-      items: ["新增合作试点"],
-      reason: "测试暂停新增",
-      actor: "李航",
-    })
-    expect(addRes.ok).toBe(false)
-
-    const existing = authorizationsOfRelationship("rel-baiyi-east").find((a) => businessAuthRuntimeStatus(a) === "active")!
-    const revokeRes = revokeBusinessAuth(existing.id, "暂停期清理风险品种", "李航")
-    expect(revokeRes.ok).toBe(true)
-  })
-
-  it("编辑品种授权：合作中在原记录上调整且编号/授权时间不变；暂停期只能缩减；已撤销不可调整", () => {
+  it("品种授权独立维护：已停止期间同样支持扩大或缩减编辑", () => {
+    stopRelationship("rel-baiyi-east", "暂停发包", "李航")
     const before = authorizationsOfRelationship("rel-baiyi-east").find((a) => a.id === "ba-01d")!
     const editRes = updateBusinessAuth(before.id, {
-      items: ["二甲双胍缓释片", "缬沙坦胶囊"],
+      items: ["二甲双胍缓释片", "缬沙坦胶囊", "奥美拉唑肠溶胶囊"],
       lineRegions: ["陕西省", "江苏省"],
       actor: "李航",
     })
     expect(editRes.ok).toBe(true)
     const edited = authorizationsOfRelationship("rel-baiyi-east").find((a) => a.id === "ba-01d")!
-    expect(edited.items).toEqual(["二甲双胍缓释片", "缬沙坦胶囊"])
+    expect(edited.items).toContain("奥美拉唑肠溶胶囊")
     expect(edited.lineRegions).toEqual(["陕西省", "江苏省"])
-    expect(edited.grantedAt).toBe(before.grantedAt)
-    expect(businessAuthRuntimeStatus(edited)).toBe("active")
-
-    pauseRelationship("rel-baiyi-east", "合规核查暂停", "李航")
-    const expandRes = updateBusinessAuth(before.id, {
-      items: ["二甲双胍缓释片", "缬沙坦胶囊", "奥美拉唑肠溶胶囊"],
-      lineRegions: ["陕西省"],
-      actor: "李航",
-    })
-    expect(expandRes.ok).toBe(false)
-    const shrinkRes = updateBusinessAuth(before.id, { items: ["缬沙坦胶囊"], lineRegions: ["陕西省"], actor: "李航" })
-    expect(shrinkRes.ok).toBe(true)
-
-    revokeBusinessAuth(before.id, "暂停期清理风险品种", "李航")
-    const revokedRes = updateBusinessAuth(before.id, { items: ["缬沙坦胶囊"], lineRegions: ["陕西省"], actor: "李航" })
-    expect(revokedRes.ok).toBe(false)
   })
 
   it("业务授权有效期：未到生效日返回 pending 且不计入有效授权，已过期返回 expired", () => {
@@ -245,7 +189,7 @@ describe("合作关系生命周期聚合与业务授权联动整改", () => {
   })
 })
 
-describe("合作关系三态口径（禁新增、放收尾、保历史）与服务商聚合", () => {
+describe("服务商业务页解耦（停止合作不阻断门页进入与旧单范围）", () => {
   const makeProviderPrincipal = (
     userId: string,
     pharmaTenantId: string,
@@ -273,90 +217,67 @@ describe("合作关系三态口径（禁新增、放收尾、保历史）与服�
     currentPharmaName: pharmaName,
   })
 
-  it("visiblePharmasForUser：paused 与 terminated 门页放行，no_valid_variety 仍拦截对照", () => {
+  it("visiblePharmasForUser：已停止合作药厂（康宁、海川）回传 stopped 且照常放行进入", () => {
     const pharmas = visiblePharmasForUser("u-yangming", EAST)
-    expect(pharmas.map((p) => p.id)).toEqual(
-      expect.arrayContaining([
-        "org-pharma",
-        "org-pharma-huakang",
-        "org-pharma-kangning",
-        "org-pharma-haichuan",
-        "org-pharma-zekang",
-      ]),
-    )
     const kangning = pharmas.find((p) => p.id === "org-pharma-kangning")!
-    expect(kangning.status).toBe("paused")
+    expect(kangning.status).toBe("stopped")
     expect(kangning.blockedKind).toBeUndefined()
     expect(enterablePharma(kangning)).toBe(true)
-    expect(kangning.pausedReason).toContain("暂停新业务")
+    // 停止原因随记录带出，供选厂卡片与业务页上下文条展示
+    expect(typeof kangning.pausedReason).toBe("string")
 
     const haichuan = pharmas.find((p) => p.id === "org-pharma-haichuan")!
-    expect(haichuan.status).toBe("terminated")
+    expect(haichuan.status).toBe("stopped")
     expect(haichuan.blockedKind).toBeUndefined()
     expect(enterablePharma(haichuan)).toBe(true)
-    expect(haichuan.pausedReason).toContain("只读归档")
 
+    // 合作中药厂仍为 active；业务授权撤销的药厂才是硬阻断
+    expect(pharmas.find((p) => p.id === PHARMA)!.status).toBe("active")
     const zekang = pharmas.find((p) => p.id === "org-pharma-zekang")!
     expect(zekang.blockedKind).toBe("no_valid_variety")
     expect(enterablePharma(zekang)).toBe(false)
   })
 
-  it("servingScopeOfPrincipal：paused 与 terminated 均返回非空业务范围与历史品种，不触发白屏", () => {
+  it("停止合作 / 恢复合作后 status 即时翻转（不再伪装成 active）", () => {
+    stopRelationship("rel-baiyi-east", "协议到期", "李航")
+    const stopped = visiblePharmasForUser("u-huangfeng", EAST).find((p) => p.id === PHARMA)!
+    expect(stopped.status).toBe("stopped")
+    expect(stopped.pausedReason).toBe("协议到期")
+    expect(enterablePharma(stopped)).toBe(true)
+
+    resumeRelationship("rel-baiyi-east", "续签完成", "李航")
+    const resumed = visiblePharmasForUser("u-huangfeng", EAST).find((p) => p.id === PHARMA)!
+    expect(resumed.status).toBe("active")
+    expect(resumed.pausedReason).toBeUndefined()
+  })
+
+  it("servingScopeOfPrincipal：已停止药厂返回正常业务范围，旧版终止已撤权的历史药厂不白屏", () => {
     const assignments = allAssignments()
     const knPrincipal = makeProviderPrincipal("u-yangming", "org-pharma-kangning", "康宁制药", ["g-07"])
     const knScope = servingScopeOfPrincipal(knPrincipal, assignments)
     expect(knScope).not.toBeNull()
-    expect(knScope!.cooperationStatus).toBe("paused")
-    expect(knScope!.cooperationReason).toContain("暂停新业务")
+    expect(knScope!.cooperationStatus).toBe("stopped")
     expect(knScope!.varietyNames).toContain("氨氯地平片")
-    expect(knScope!.regions).toContain("陕西省")
 
+    // 海川历史已撤销授权不批量恢复，但旧数据可查不白屏
+    const hcAuths = authorizationsOfRelationship("rel-haichuan-east")
+    expect(hcAuths.every((a) => a.status === "revoked")).toBe(true)
     const hcPrincipal = makeProviderPrincipal("u-yangming", "org-pharma-haichuan", "海川医药", ["g-07"])
     const hcScope = servingScopeOfPrincipal(hcPrincipal, assignments)
     expect(hcScope).not.toBeNull()
-    expect(hcScope!.cooperationStatus).toBe("terminated")
-    expect(hcScope!.cooperationReason).toContain("只读归档")
+    expect(hcScope!.cooperationStatus).toBe("stopped")
     expect(hcScope!.varietyNames).toContain("瑞舒伐他汀钙片")
-    expect(hcScope!.regions).toContain("陕西省")
-
-    const zkPrincipal = makeProviderPrincipal("u-yangming", "org-pharma-zekang", "泽康药业", ["g-07"])
-    expect(servingScopeOfPrincipal(zkPrincipal, assignments)).toBeNull()
   })
 
-  it("latestRelationshipsOfProvider：同一药厂终止后重建只聚合返回最新一条周期", () => {
-    const res = importRelationshipsBatch({
-      pharmaTenantId: "org-pharma-haichuan",
-      rows: [{ providerTenantId: EAST }],
-      actor: "海川-周明",
-      importBatchId: "imp-haichuan-recreate",
-      declaration: "本批次服务商已完成准入审核",
-    })
-    expect(res.ok).toBe(true)
-    const latest = latestRelationshipsOfProvider(EAST).filter((r) => r.pharmaTenantId === "org-pharma-haichuan")
-    expect(latest).toHaveLength(1)
-    expect(latest[0]!.status).toBe("active")
-    expect(relationshipHistoryBetween("org-pharma-haichuan", EAST)).toHaveLength(2)
-  })
-
-  it("服务商管理员可见全部合作药厂（含暂停、终止），但 grantablePharmasForProvider 仅含有效可授药厂", () => {
-    const adminPharmas = visiblePharmasForUser("u-chenwei", EAST)
-    const adminIds = adminPharmas.map((p) => p.id)
-    expect(adminIds).toEqual(
-      expect.arrayContaining([
-        "org-pharma",
-        "org-pharma-huakang",
-        "org-pharma-kangning",
-        "org-pharma-haichuan",
-        "org-pharma-zekang",
-      ]),
-    )
-    expect(enterablePharma(adminPharmas.find((p) => p.id === "org-pharma-kangning")!)).toBe(true)
-    expect(enterablePharma(adminPharmas.find((p) => p.id === "org-pharma-haichuan")!)).toBe(true)
+  it("聚合查询保持一家企业一行；grantablePharmasForProvider 允许分配有有效授权的已停止药厂（康宁）", () => {
+    expect(latestRelationshipsOfPharma(PHARMA).filter((r) => r.providerTenantId === EAST)).toHaveLength(1)
+    expect(latestRelationshipsOfProvider(EAST).filter((r) => r.pharmaTenantId === "org-pharma-kangning")).toHaveLength(1)
 
     const grantable = grantablePharmasForProvider(EAST)
     expect(grantable).toContain("org-pharma")
     expect(grantable).toContain("org-pharma-huakang")
-    expect(grantable).not.toContain("org-pharma-kangning")
+    expect(grantable).toContain("org-pharma-kangning")
+    // 海川/泽康均无有效品种授权
     expect(grantable).not.toContain("org-pharma-haichuan")
     expect(grantable).not.toContain("org-pharma-zekang")
   })

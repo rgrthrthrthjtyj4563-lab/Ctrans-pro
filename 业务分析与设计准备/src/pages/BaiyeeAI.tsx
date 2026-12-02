@@ -1,3 +1,4 @@
+import { providerDisplayText } from "../utils/providerTerminology";
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from 'react';
 import { ArrowLeft, Check, ChevronDown, ChevronRight, Clipboard, Coins, Ellipsis, File as FileIcon, FileSpreadsheet, FileText, Image as ImageIcon, Menu, MessageSquarePlus, Paperclip, RotateCcw, Send, Sparkles, ThumbsDown, ThumbsUp, X } from 'lucide-react';
 import type { NavigateFn } from '../types';
@@ -36,18 +37,18 @@ interface Message { id: string; role: 'user' | 'ai'; kind: 'text' | 'process' | 
 
 const PHARMA = '百益制药有限公司';
 const PERIOD = '统计周期 2026-08-01 至 2026-08-26';
-const RANGE = `数据范围：${PHARMA}（含下属服务商 / 部门 / 服务专员）`;
+const RANGE = `数据范围：${PHARMA}（含下属服务提供方 / 部门 / 服务专员）`;
 const SHORTCUTS = [
   ['查询本月预算异常', '本月百益制药预算执行情况如何？'],
   ['分析审批积压原因', '为什么本周合规审批积压？'],
-  ['查看服务商逾期任务', '华东区逾期任务最多的服务商是谁？'],
+  ['查看服务提供方逾期任务', '华东区逾期任务最多的服务提供方是谁？'],
   ['配置限时拜访', '为百益制药开启限时拜访，每日 09:00 至 18:00 有效。'],
   ['生成品种话术', '为阿托伐他汀钙片(20mg)生成一条学术拜访话术'],
 ] as const;
 const STEPS: Step[] = [
   { title: '已识别需求', summary: '启用限时拜访，每日 09:00–18:00，覆盖三类拜访。', rows: [{ k: '当前药厂', v: PHARMA }, { k: '操作类型', v: '启用业务开关' }, { k: '规则', v: '每日 09:00–18:00 限时拜访' }, { k: '覆盖业务', v: '医院拜访、商业拜访、药房拜访' }] },
-  { title: '已读取当前配置', summary: '当前未启用，拜访可全天提交。', rows: [{ k: '当前状态', v: '限时拜访未启用' }, { k: '当前拜访记录', v: '1,286 条（演示库存）' }, { k: '当前可提交时段', v: '全天' }, { k: '规则作用范围', v: '百益制药下属全部服务商、部门与服务专员' }] },
-  { title: '沙箱模拟完成', summary: '非工作时段将阻止三类拜访的新建、编辑和提交。', sandbox: true, rows: [{ k: '模拟规则', v: '18:00–次日 09:00 阻止医院 / 商业 / 药房拜访的新建、编辑、提交' }, { k: '今日待提交记录', v: '37 条' }, { k: '近 7 日非工作时段提交', v: '64 条' }, { k: '涉及服务商', v: '4 家（智联科技、东方恒业、康晟云服、永泰汇通）' }], notes: ['沙箱模拟不会写入生产数据，不改变真实拜访记录。'] },
+  { title: '已读取当前配置', summary: '当前未启用，拜访可全天提交。', rows: [{ k: '当前状态', v: '限时拜访未启用' }, { k: '当前拜访记录', v: '1,286 条（演示库存）' }, { k: '当前可提交时段', v: '全天' }, { k: '规则作用范围', v: '百益制药下属全部服务提供方、部门与服务专员' }] },
+  { title: '沙箱模拟完成', summary: '非工作时段将阻止三类拜访的新建、编辑和提交。', sandbox: true, rows: [{ k: '模拟规则', v: '18:00–次日 09:00 阻止医院 / 商业 / 药房拜访的新建、编辑、提交' }, { k: '今日待提交记录', v: '37 条' }, { k: '近 7 日非工作时段提交', v: '64 条' }, { k: '涉及服务提供方', v: '4 家（智联科技、东方恒业、康晟云服、永泰汇通）' }], notes: ['沙箱模拟不会写入生产数据，不改变真实拜访记录。'] },
   { title: '风险检查完成', summary: '范围与时间规则有效，无跨药厂影响。', rows: [{ k: '范围校验', v: '有效 · 仅当前药厂' }, { k: '时间规则', v: '有效 · 每日 09:00–18:00' }, { k: '跨药厂影响', v: '无' }], notes: ['当前有 12 条待提交拜访记录；若启用时不在允许时段，这些记录将无法提交。', '该规则影响当前药厂下全部三类拜访业务，不影响其他药厂。'] },
   { title: '等待人工确认', summary: '校验已通过，确认后才会启用。', rows: [{ k: '待确认动作', v: '启用限时拜访' }, { k: '生效方式', v: '仅切换本页演示状态，不写真实业务库' }] },
 ];
@@ -227,7 +228,7 @@ function buildCheckupItems(p: ScriptParams, scripts: { product: string; bizCat: 
 }
 
 const TODAY = ['新对话', '限时拜访规则配置', '阿托伐他汀话术生成'] as const;
-const RECENT = ['本月预算执行分析', '合规审批积压分析', '华东区服务商逾期任务', '二甲双胍话术包（已采纳 5 条）'] as const;
+const RECENT = ['本月预算执行分析', '合规审批积压分析', '华东区服务提供方逾期任务', '二甲双胍话术包（已采纳 5 条）'] as const;
 const NARROW_MQ = '(max-width: 899px)';
 
 const MAX_FILE_BYTES = 10 * 1024 * 1024;
@@ -252,12 +253,12 @@ function downloadAttachment(att: Attachment) {
   link.remove();
 }
 
-function intentOf(value: string): Intent { const t = value.replace(/\s/g, ''); if (t.includes('话术')) return 'script'; if (t.includes('限时拜访') || (t.includes('09:00') && t.includes('18:00')) || t.includes('配置限时')) return 'timed'; if (t.includes('预算')) return 'budget'; if (t.includes('积压') || t.includes('审批')) return 'approval'; if (t.includes('服务商') || t.includes('完成率') || t.includes('逾期')) return 'provider'; return 'unknown'; }
+function intentOf(value: string): Intent { const t = providerDisplayText(value.replace(/\s/g, '')); if (t.includes('话术')) return 'script'; if (t.includes('限时拜访') || (t.includes('09:00') && t.includes('18:00')) || t.includes('配置限时')) return 'timed'; if (t.includes('预算')) return 'budget'; if (t.includes('积压') || t.includes('审批')) return 'approval'; if (t.includes('服务提供方') || t.includes('完成率') || t.includes('逾期')) return 'provider'; return 'unknown'; }
 function stamp() { const d = new Date(), p = (n: number) => String(n).padStart(2, '0'); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`; }
 function queryFor(intent: Intent): Query | undefined {
   if (intent === 'budget') return { title: '本月预算执行', conclusion: '8 月预算执行偏慢，智联科技单月计划偏高、实际结算尚未跟上；整体无超支，但进度落后时间进度约 12 个百分点。', fields: [{ k: '月度预算合计', v: '￥148,000' }, { k: '已结算实际', v: '￥96,200' }, { k: '执行率', v: '65%（时间进度约 84%）' }, { k: '药厂', v: PHARMA }], anomalies: ['智联科技 8 月预算 ￥80,000，已结算 ￥36,000，进度明显落后。', '康晟云服 11–12 月未排预算，不影响本月，但四季度计划不完整。'], range: RANGE, period: PERIOD, action: '查看预算执行分析', page: 'analytics' };
   if (intent === 'approval') return { title: '本周合规审批积压', conclusion: '积压主要来自拜访审核与代表备案待核验，集中在合规审核环节，不是任务创建量突增。', fields: [{ k: '待处理审批', v: '23 条' }, { k: '拜访待审核', v: '22 条' }, { k: '代表备案待核验', v: '7 条' }, { k: '超区域授权待核', v: '5 条' }, { k: '涉及环节', v: '拜访审核、医药代表备案' }, { k: '建议动作', v: '优先处理 22 条待审核拜访；对 7 条备案发起催核' }], range: RANGE, period: '统计周期 2026-08-20 至 2026-08-26' };
-  if (intent === 'provider') return { title: '服务商拜访完成率与逾期', conclusion: '华东口径下逾期任务最多的是东方恒业推广有限公司（9 条），完成率 74%；智联科技完成率更高但逾期 6 条。', fields: [{ k: '东方恒业推广有限公司', v: '完成率 74% · 逾期 9 条 · 奥美拉唑 / 氨氯地平' }, { k: '智联科技有限公司', v: '完成率 81% · 逾期 6 条 · 阿托伐他汀 / 二甲双胍' }, { k: '永泰汇通推广有限公司', v: '完成率 69% · 逾期 5 条 · 瑞舒伐他汀' }, { k: '康晟云服科技有限公司', v: '完成率 88% · 逾期 3 条 · 二甲双胍' }], range: '数据范围：华东演示口径（江苏 / 浙江 / 广东）· 百益制药下属服务商', period: PERIOD, action: '查看任务明细', page: 'task-dispatch' };
+  if (intent === 'provider') return { title: '服务提供方拜访完成率与逾期', conclusion: '华东口径下逾期任务最多的是东方恒业推广有限公司（9 条），完成率 74%；智联科技完成率更高但逾期 6 条。', fields: [{ k: '东方恒业推广有限公司', v: '完成率 74% · 逾期 9 条 · 奥美拉唑 / 氨氯地平' }, { k: '智联科技有限公司', v: '完成率 81% · 逾期 6 条 · 阿托伐他汀 / 二甲双胍' }, { k: '永泰汇通推广有限公司', v: '完成率 69% · 逾期 5 条 · 瑞舒伐他汀' }, { k: '康晟云服科技有限公司', v: '完成率 88% · 逾期 3 条 · 二甲双胍' }], range: '数据范围：华东演示口径（江苏 / 浙江 / 广东）· 百益制药下属服务提供方', period: PERIOD, action: '查看任务明细', page: 'task-dispatch' };
 }
 function isNarrowViewport() {
   return typeof window !== 'undefined' && window.matchMedia(NARROW_MQ).matches;
@@ -508,8 +509,8 @@ export function BaiyeeAI({ navigate }: { navigate: NavigateFn }) {
     updateBatchMsg(mid, (items) => items.map((x) => (x.id === itemId ? { ...x, status: 'pending' } : x)));
   };
 
-  const send = (raw: string, atts: Attachment[] = []) => { const text = raw.trim(); if ((!text && !atts.length) || busy) return; setInput(''); if (atts.length) setPending([]); push({ id: id(), role: 'user', kind: 'text', text, ...(atts.length ? { attachments: atts } : {}) }); const intent = intentOf(text); if (intent === 'script') { startScriptFlow(parseScriptPreset(text)); return; } if (intent === 'timed') { if (enabled) { push({ id: id(), role: 'ai', kind: 'result', result: { tone: 'neutral', title: '限时拜访当前已启用', fields: [{ k: '启用时间', v: enabledAt ?? '—' }, { k: '作用范围', v: `${PHARMA} · 医院 / 商业 / 药房拜访` }, { k: '规则摘要', v: '每日仅 09:00–18:00 允许创建、编辑或提交拜访记录' }], canUndo: true } }); return; } setPhase('running'); setRevealed(1); setBusy(true); push({ id: id(), role: 'ai', kind: 'process' }); return; } const query = queryFor(intent); if (query) push({ id: id(), role: 'ai', kind: 'query', query }); else { const ack = atts.length ? `已收到 ${atts.length} 个附件（${atts.slice(0, 3).map(a => a.name).join('、')}${atts.length > 3 ? ' 等' : ''}）。` : ''; push({ id: id(), role: 'ai', kind: 'text', text: `${ack}我可以查询预算执行、分析审批积压、查看服务商逾期任务，或配置限时拜访业务开关。请直接描述需要处理的业务范围或规则。` }); } };
-  const confirm = () => { const at = stamp(); setEnabled(true); setEnabledAt(at); setPhase('done'); push({ id: id(), role: 'ai', kind: 'result', result: { tone: 'success', title: '限时拜访已启用', fields: [{ k: '启用时间', v: at }, { k: '作用范围', v: `${PHARMA} 下属全部服务商、部门、服务专员` }, { k: '规则摘要', v: '每日 09:00–18:00 允许医院 / 商业 / 药房拜访的创建、编辑与提交；其余时段业务端提示并禁止提交' }, { k: '模拟影响', v: '近 7 日 64 条非工作时段提交将被拦截；今日 37 条待提交记录在非允许时段无法提交' }], canUndo: true } }); };
+  const send = (raw: string, atts: Attachment[] = []) => { const text = raw.trim(); if ((!text && !atts.length) || busy) return; setInput(''); if (atts.length) setPending([]); push({ id: id(), role: 'user', kind: 'text', text, ...(atts.length ? { attachments: atts } : {}) }); const intent = intentOf(text); if (intent === 'script') { startScriptFlow(parseScriptPreset(text)); return; } if (intent === 'timed') { if (enabled) { push({ id: id(), role: 'ai', kind: 'result', result: { tone: 'neutral', title: '限时拜访当前已启用', fields: [{ k: '启用时间', v: enabledAt ?? '—' }, { k: '作用范围', v: `${PHARMA} · 医院 / 商业 / 药房拜访` }, { k: '规则摘要', v: '每日仅 09:00–18:00 允许创建、编辑或提交拜访记录' }], canUndo: true } }); return; } setPhase('running'); setRevealed(1); setBusy(true); push({ id: id(), role: 'ai', kind: 'process' }); return; } const query = queryFor(intent); if (query) push({ id: id(), role: 'ai', kind: 'query', query }); else { const ack = atts.length ? `已收到 ${atts.length} 个附件（${atts.slice(0, 3).map(a => a.name).join('、')}${atts.length > 3 ? ' 等' : ''}）。` : ''; push({ id: id(), role: 'ai', kind: 'text', text: `${ack}我可以查询预算执行、分析审批积压、查看服务提供方逾期任务，或配置限时拜访业务开关。请直接描述需要处理的业务范围或规则。` }); } };
+  const confirm = () => { const at = stamp(); setEnabled(true); setEnabledAt(at); setPhase('done'); push({ id: id(), role: 'ai', kind: 'result', result: { tone: 'success', title: '限时拜访已启用', fields: [{ k: '启用时间', v: at }, { k: '作用范围', v: `${PHARMA} 下属全部服务提供方、部门、服务专员` }, { k: '规则摘要', v: '每日 09:00–18:00 允许医院 / 商业 / 药房拜访的创建、编辑与提交；其余时段业务端提示并禁止提交' }, { k: '模拟影响', v: '近 7 日 64 条非工作时段提交将被拦截；今日 37 条待提交记录在非允许时段无法提交' }], canUndo: true } }); };
   const cancel = () => { setPhase('cancelled'); push({ id: id(), role: 'ai', kind: 'text', text: '已取消。限时拜访仍为未启用，拜访记录可全天提交。' }); };
   const undo = () => { setEnabled(false); setEnabledAt(null); setPhase('done'); push({ id: id(), role: 'ai', kind: 'result', result: { tone: 'neutral', title: '已撤销本次变更', fields: [{ k: '当前状态', v: '限时拜访未启用' }, { k: '可提交时段', v: '全天' }, { k: '说明', v: '仅恢复本页演示状态，未改真实拜访数据' }] } }); };
   const newChat = () => { pending.forEach(a => revokeUrl(a.url)); setPending([]); setPreviewAtt(null); setMessages([]); setInput(''); setPhase('done'); setBusy(false); setRevealed(0); if (narrow) setRailOpen(false); window.setTimeout(() => inputRef.current?.focus(), 0); };
@@ -804,7 +805,7 @@ function Confirm({ confirm, cancel }: { confirm: () => void; cancel: () => void 
   return (
     <div style={S.confirm}>
       <b style={{ fontSize: 'var(--fs-14)' }}>限时拜访</b>
-      <p style={{ ...S.aitext, marginTop: 7 }}>每日 09:00–18:00<br />覆盖医院、商业、药房拜访<br />影响百益制药下属全部服务商、部门和服务专员</p>
+      <p style={{ ...S.aitext, marginTop: 7 }}>每日 09:00–18:00<br />覆盖医院、商业、药房拜访<br />影响百益制药下属全部服务提供方、部门和服务专员</p>
       <div style={S.confirmactions}>
         <button type="button" onClick={cancel} style={S.cancel}>取消</button>
         <button type="button" onClick={confirm} style={S.confirmbutton}>确认启用</button>

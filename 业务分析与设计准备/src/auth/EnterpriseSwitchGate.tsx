@@ -23,7 +23,7 @@ function maskPhone(phone: string): string {
 }
 
 function tenantKindLabel(kind: SwitchableEnterprise["tenantKind"]): string {
-  return kind === "provider" ? "服务商企业" : "药厂企业";
+  return kind === "provider" ? "服务提供方企业" : "药厂企业";
 }
 
 interface EnterpriseSwitchGateProps {

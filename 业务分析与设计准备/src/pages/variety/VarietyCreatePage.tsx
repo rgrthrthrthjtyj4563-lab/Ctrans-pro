@@ -16,8 +16,6 @@ import {
 interface Props {
   pharmaName: string;
   varieties: Variety[];
-  /** 列表页「批量导入」入口：进入后直接打开表格导入弹窗 */
-  autoOpenImport?: boolean;
   addToast: AddToast;
   onCancel: () => void;
   onSubmit: (inputs: Array<Omit<Variety, 'id'>>) => MutationResult<Variety[]>;
@@ -35,13 +33,13 @@ function makeDraft(seed: DraftSeed, id: number): DraftItem {
 }
 
 /** 「新建品种档案」全页工作台：新增 / 表格导入 → 待建档品种清单 → 提交建档 */
-export function VarietyCreatePage({ pharmaName, varieties, autoOpenImport = false, addToast, onCancel, onSubmit, onCreated }: Props) {
+export function VarietyCreatePage({ pharmaName, varieties, addToast, onCancel, onSubmit, onCreated }: Props) {
   const existing = useMemo<ExistingIndexes>(() => buildExistingIndexes(varieties), [varieties]);
   const [drafts, setDrafts] = useState<DraftItem[]>([]);
   const [submittedOnce, setSubmittedOnce] = useState(false);
   const [saveError, setSaveError] = useState('');
   const [confirmKind, setConfirmKind] = useState<'leave' | 'clear' | null>(null);
-  const [importOpen, setImportOpen] = useState(autoOpenImport);
+  const [importOpen, setImportOpen] = useState(false);
   const [focusTarget, setFocusTarget] = useState<FocusTarget | null>(null);
 
   const draftSeqRef = useRef(0);

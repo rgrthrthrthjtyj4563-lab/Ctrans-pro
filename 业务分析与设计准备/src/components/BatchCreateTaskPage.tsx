@@ -17,6 +17,7 @@ import {
   varietyPriceBook,
 } from "../domain/taskV4"
 import { useTaskData, type MutationResult } from "../context/TaskDataContext"
+import { checkProviderDispatchable } from "../data/cooperationModel"
 import { useProductNames } from "../hooks/useProductNames"
 import {
   amountForQty,
@@ -61,7 +62,7 @@ import type { ToastMessage } from "./Toast"
 const MEMORY_KEY = "by-create-task-memory"
 const DRAFT_KEY = "by-create-task-draft-v2"
 
-const STEP_LABELS = ["品种、地区、比例与服务商", "预算回填与提交"]
+const STEP_LABELS = ["品种、地区、比例与服务提供方", "预算回填与提交"]
 
 /** AI 统筹建议：分析步骤文案与每次打开的免费额度（会话态，不落草稿） */
 const AI_STEPS = [
@@ -411,8 +412,15 @@ export function BatchCreateTaskPage({
   addToast,
   holderPharma,
 }: Props) {
-  const { varieties, priceBooks, auths, budgetPlans, createTaskBatch } =
+  const { varieties, priceBooks, auths: allAuths, budgetPlans, createTaskBatch } =
     useTaskData()
+  // 严格按当前发包药厂过滤合作中且有效的品种/区域授权（甲药厂停不影响乙药厂）
+  const auths = useMemo(
+    () => allAuths.filter((a) => !holderPharma || a.holder === holderPharma),
+    [allAuths, holderPharma],
+  )
+  /** 提交复核时命中「已停止合作」的服务商名单（用于批量发包明确指出并允许移除后继续） */
+  const [stoppedProviders, setStoppedProviders] = useState<string[]>([])
   // 品种名称统一口径：选品、已选回显、摘要显示「完整通用名（商品名）」；
   // 选中值 / 传给 createTaskBatch 的仍是任务链既有的品种名称（tradeName），搜索同时支持通用名、商品名、批准文号
   const productNames = useProductNames()
@@ -1544,7 +1552,7 @@ export function BatchCreateTaskPage({
     if (!pickedCatGroups.length)
       return addToast({ type: "error", title: "请至少选择一种服务类别" })
     if (!selectedRows.length)
-      return addToast({ type: "error", title: "请至少选择一家服务商" })
+      return addToast({ type: "error", title: "请至少选择一家服务提供方" })
     if (globalRatios === null)
       return addToast({
         type: "error",
@@ -1561,6 +1569,22 @@ export function BatchCreateTaskPage({
       setStep(2)
       return
     }
+    // 提交前按最新合作关系逐家实时复核（含草稿恢复、并发停止合作场景）
+    const stopped = pending
+      .filter((r) => !checkProviderDispatchable(holderPharma, r.provider).ok)
+      .map((r) => r.provider)
+    if (stopped.length > 0) {
+      setStoppedProviders(stopped)
+      addToast({
+        type: "error",
+        title:
+          stopped.length === 1 && pending.length === 1
+            ? "与该服务提供方的合作已停止，请重新选择服务提供方"
+            : `以下服务提供方合作已停止，请移除后继续：${stopped.join("、")}`,
+      })
+      return
+    }
+    setStoppedProviders([])
     const invalid = pending.find((r) => rowError(r))
     if (invalid)
       return addToast({
@@ -1794,7 +1818,7 @@ export function BatchCreateTaskPage({
       <div className="bct-card">
         <h4>确定业务范围</h4>
         <p className="bct-desc">
-          先选品种（可多选，限同一张价目表）；系统带出所选品种授权覆盖的地区及可承接服务商。按金额发包，不预设承诺次数。
+          先选品种（可多选，限同一张价目表）；系统带出所选品种授权覆盖的地区及可承接服务提供方。按金额发包，不预设承诺次数。
         </p>
         <div className="bct-field">
           <span>
@@ -1933,7 +1957,7 @@ export function BatchCreateTaskPage({
           )}
           {!varietyOptions.length && (
             <span style={{ color: "#8A94A5", fontSize: 12 }}>
-              暂无可发包品种（需有服务商授权且绑定生效价目表）
+              暂无可发包品种（需有服务提供方授权且绑定生效价目表）
             </span>
           )}
         </div>
@@ -1969,7 +1993,7 @@ export function BatchCreateTaskPage({
             <h5>推广地区</h5>
             <p>
               已按所选 {varietySel.length}{" "}
-              个品种的合作授权取并集；勾选地区后，服务商名单立即更新。
+              个品种的合作授权取并集；勾选地区后，服务提供方名单立即更新。
             </p>
           </div>
           <div style={{ display: "flex", gap: 14 }}>
@@ -2007,7 +2031,7 @@ export function BatchCreateTaskPage({
         <div className="bct-subhead">
           <div>
             <h5>本次服务类别</h5>
-            <p>选择本次发包涉及的服务。下一步按服务商配置计划金额和工作量。</p>
+            <p>选择本次发包涉及的服务。下一步按服务提供方配置计划金额和工作量。</p>
           </div>
         </div>
         <div className="bct-category-checks">
@@ -2073,7 +2097,7 @@ export function BatchCreateTaskPage({
           <div>
             <h4 style={{ margin: 0 }}>统一业务比例</h4>
             <p className="bct-desc" style={{ margin: "4px 0 0" }}>
-              每类业务分别合计 100%。第二步仍可为某家服务商单独调整。
+              每类业务分别合计 100%。第二步仍可为某家服务提供方单独调整。
             </p>
           </div>
           <div className="bct-ai-btnbox">
@@ -2322,7 +2346,7 @@ export function BatchCreateTaskPage({
                   </div>
                 </div>
                 <p className="bct-ai-note">
-                  建议比例可调整，最终仍需结合本次推广目标与服务商能力确认。
+                  建议比例可调整，最终仍需结合本次推广目标与服务提供方能力确认。
                 </p>
                 {aiState === "done" && !aiStale && (
                   <div className="bct-ai-actions">
@@ -2349,7 +2373,7 @@ export function BatchCreateTaskPage({
       </div>
 
       <div className="bct-card">
-        <h4>匹配的服务商</h4>
+        <h4>匹配的服务提供方</h4>
         <p className="bct-desc">
           按品种、地区和有效合作授权筛出；可从本次名单中移除，也可重新加入。
         </p>
@@ -2363,7 +2387,7 @@ export function BatchCreateTaskPage({
           }}
         >
           <label className="bct-field" style={{ width: 230 }}>
-            <span>查找服务商或地区</span>
+            <span>查找服务提供方或地区</span>
             <input
               value={vendorSearch}
               onChange={(e) => setVendorSearch(e.target.value)}
@@ -2379,7 +2403,7 @@ export function BatchCreateTaskPage({
           <table className="bct-table" style={{ minWidth: 820 }}>
             <thead>
               <tr>
-                <th>服务商</th>
+                <th>服务提供方</th>
                 <th>服务地区</th>
                 <th>本次预算</th>
                 <th>本次状态</th>
@@ -2434,7 +2458,7 @@ export function BatchCreateTaskPage({
                       color: "#8A94A5",
                     }}
                   >
-                    该品种和地区下暂无可用服务商
+                    该品种和地区下暂无可用服务提供方
                   </td>
                 </tr>
               )}
@@ -2515,7 +2539,7 @@ export function BatchCreateTaskPage({
           }}
         >
           <div>
-            <h4 style={{ margin: 0 }}>服务商计划金额</h4>
+            <h4 style={{ margin: 0 }}>服务提供方计划金额</h4>
             <p className="bct-desc" style={{ margin: "4px 0 0" }}>
               本次预算在已选服务类别间平均回填；计划合计＝推广小计与各报告子服务金额之和（只读）。
             </p>
@@ -2544,7 +2568,7 @@ export function BatchCreateTaskPage({
             <thead>
               <tr>
                 <th className="sticky-col" rowSpan={amountHeaderRows}>
-                  服务商
+                  服务提供方
                 </th>
                 <th rowSpan={amountHeaderRows}>本次预算</th>
                 {promoPickedGroups.map((g) => (
@@ -2672,7 +2696,7 @@ export function BatchCreateTaskPage({
                       color: "#8A94A5",
                     }}
                   >
-                    {invalidOnly ? "没有异常服务商" : "请先在第一步选择服务商"}
+                    {invalidOnly ? "没有异常服务提供方" : "请先在第一步选择服务提供方"}
                   </td>
                 </tr>
               )}
@@ -2704,7 +2728,7 @@ export function BatchCreateTaskPage({
             {badOutcomes.length ? "提交完成（部分失败）" : "提交完成"}
           </h4>
           <p style={{ margin: "4px 0 0", fontSize: 12, color: "#8A94A5" }}>
-            每家成功服务商已生成独立任务，进入「待确认」；失败行可返回修改后重新提交。
+            每家成功服务提供方已生成独立任务，进入「待确认」；失败行可返回修改后重新提交。
           </p>
         </div>
         <div style={{ marginLeft: "auto", display: "flex", gap: 26 }}>
@@ -2741,7 +2765,7 @@ export function BatchCreateTaskPage({
         <table className="bct-table" style={{ minWidth: 760 }}>
           <thead>
             <tr>
-              <th>服务商</th>
+              <th>服务提供方</th>
               <th>品种 / 地区</th>
               <th>任务金额</th>
               <th>提交结果</th>
@@ -3038,7 +3062,7 @@ export function BatchCreateTaskPage({
             <ArrowLeft size={17} aria-hidden />
           </button>
           <div style={{ minWidth: 0 }}>
-            <h3>创建任务 · 多服务商批量发包</h3>
+            <h3>创建任务 · 多服务提供方批量发包</h3>
             {step < 2 && (
               <div className="bct-head-note">
                 {restoredAt ? (
@@ -3066,6 +3090,40 @@ export function BatchCreateTaskPage({
         </div>
         <div className="bct-body">
           {stepBar}
+          {stoppedProviders.length > 0 && step < 2 && (
+            <div
+              role="alert"
+              style={{
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "space-between",
+                gap: 12,
+                padding: "10px 14px",
+                marginBottom: 12,
+                borderRadius: 8,
+                background: "#FEF2F2",
+                border: "1px solid #FECACA",
+                color: "#B91C1C",
+                fontSize: 13,
+              }}
+            >
+              <span>
+                {stoppedProviders.length === 1 && selectedRows.length === 1
+                  ? `与「${stoppedProviders[0]}」的合作已停止，请重新选择服务提供方。`
+                  : `与以下服务提供方的合作已停止，无法发出新任务：${stoppedProviders.join("、")}。可移除后继续提交其余服务提供方。`}
+              </span>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => {
+                  setRemoved((prev) => [...new Set([...prev, ...stoppedProviders])])
+                  setStoppedProviders([])
+                }}
+              >
+                移除已停止服务提供方
+              </Button>
+            </div>
+          )}
           {step === 0 && stepScope}
           {step === 1 && stepAmount}
           {step === 2 && stepResult}
@@ -3073,7 +3131,7 @@ export function BatchCreateTaskPage({
         <div className="bct-footbar">
           <span style={{ marginRight: "auto", fontSize: 12, color: "#7C8798" }}>
             {step < 2
-              ? `已选 ${selectedRows.length} 家服务商 · 各家独立生成任务`
+              ? `已选 ${selectedRows.length} 家服务提供方 · 各家独立生成任务`
               : `成功 ${okOutcomes.length} 家 · 失败 ${badOutcomes.length} 家`}
           </span>
           {step === 0 && (
@@ -3153,7 +3211,7 @@ export function BatchCreateTaskPage({
               lineHeight: 1.6,
             }}
           >
-            复制两列：服务商名称和金额。粘贴后按完整名称匹配已选服务商，总金额将计入首个已选服务类别。
+            复制两列：服务提供方名称和金额。粘贴后按完整名称匹配已选服务提供方，总金额将计入首个已选服务类别。
           </p>
           <textarea
             className="bct-paste-area"
@@ -3304,7 +3362,7 @@ export function BatchCreateTaskPage({
         <ConfirmDialog
           open={confirmRestore}
           title="恢复初始分配？"
-          description="将把该服务商各项目的数量与计划金额一并恢复到初始分配，已做的调整会被覆盖。"
+          description="将把该服务提供方各项目的数量与计划金额一并恢复到初始分配，已做的调整会被覆盖。"
           confirmLabel="恢复初始分配"
           cancelLabel="取消"
           onConfirm={restoreInitialAllocation}
@@ -3339,7 +3397,7 @@ export function BatchCreateTaskPage({
         <ConfirmDialog
           open={!!pendingCatOff}
           title={`取消「${serviceCategoryLabel(pendingCatOff)}」？`}
-          description={`该类别的计划（含已调整的项目金额与数量）将从本批次移除；其他类别和其他服务商的调整按各自记录保留。`}
+          description={`该类别的计划（含已调整的项目金额与数量）将从本批次移除；其他类别和其他服务提供方的调整按各自记录保留。`}
           confirmLabel="移出该类别计划"
           cancelLabel="保留该类别"
           onConfirm={confirmCatOff}

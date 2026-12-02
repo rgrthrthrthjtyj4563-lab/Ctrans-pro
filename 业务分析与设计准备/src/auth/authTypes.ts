@@ -92,8 +92,10 @@ export interface TenantPrincipal extends PrincipalPerson {
    */
   perspective: Role
   /**
-   * 当前服务药厂（仅服务商侧业务身份）：一次业务会话只操作一家药厂数据；
-   * 选择/切换药厂不换账号、不重新认证，仅更新本字段并重建业务树。
+   * 当前服务药厂（仅服务商侧业务身份）：一次业务会话只操作一家药厂数据。
+   * 登录解耦（2026-12-01）：登录不再选药厂、不附带待选清单——本字段在打开药厂业务页
+   * （PharmaScopedGuard 按需门禁）或右上角「选择/切换服务药厂」时才写入；
+   * 选择/切换药厂不换账号、不重新认证，仅更新本字段，业务树不重建（左侧导航与当前页保持）。
    */
   currentPharmaTenantId?: string
   currentPharmaName?: string
@@ -129,16 +131,22 @@ export function currentPharmaOf(p: AuthPrincipal): { id: string; name: string } 
   return { id: p.currentPharmaTenantId, name: p.currentPharmaName ?? p.currentPharmaTenantId }
 }
 
-/** 服务专员名下的一家电厂服务授权（登录后选择本次进入哪一家） */
+/** 服务专员名下的一家电厂服务授权（登录后按需选择本次进入哪一家） */
 export interface ServingPharma {
   /** 药厂租户 id（企业根） */
   id: string
   name: string
-  /** 合作状态：active = 合作中；paused = 已暂停（禁新增、放收尾）；terminated = 已终止（只读归档） */
-  status: "active" | "paused" | "terminated"
   /**
-   * 硬阻断原因：合作暂停/终止、业务授权撤销——不满足进入条件，
-   * 但记录保留展示原因（与 warningKind 互斥语义，blockedKind 优先）。
+   * 合作状态（2026-12-01 二态收口 + 登录解耦）：
+   *   active  = 合作中；
+   *   stopped = 已停止合作——不阻断进入（停止发新任务，已发任务继续确认/执行/结算），
+   *             卡片与业务页顶部标注「已停止合作」；
+   *   paused / terminated = 旧三态遗留值，仅为类型兼容，模型层不再产出。
+   */
+  status: "active" | "stopped" | "paused" | "terminated"
+  /**
+   * 硬阻断原因：无合作关系、业务授权撤销——不满足进入条件，
+   * 但记录保留展示原因（blockedKind 优先于 status 与 warningKind）。停止合作不是阻断原因。
    */
   blockedKind?: BlockedKind
   /**
@@ -151,7 +159,7 @@ export interface ServingPharma {
   regions?: string
   lastUsedAt?: string
   pausedAt?: string
-  /** 演示数据要求：只填适合对外展示的文案（生产为原因码→标准文案映射） */
+  /** 演示数据要求：只填适合对外展示的文案（生产为原因码→标准文案映射）；stopped 时为停止合作原因 */
   pausedReason?: string
   /** 授予来源说明（由谁在何时授予），门页与「我的数据范围」展示 */
   grantedByText?: string
@@ -169,7 +177,7 @@ export type WarningKind =
 
 /**
  * 进入条件（派生判定，全链路统一口径）：无硬阻断原因即可进入
- * （合作暂停允许进收尾、合作终止允许进只读归档；warningKind 备案类警告不参与进入判定）。
+ * （停止合作允许进入、不做只读归档；warningKind 备案类警告不参与进入判定）。
  */
 export function enterablePharma(p: ServingPharma): boolean {
   return !p.blockedKind
@@ -221,15 +229,20 @@ export interface LoginIdentityOption {
 }
 
 export interface AuthSession {
-  /** 每次登录唯一；用于在 React 树上强制重建会话 */
+  /**
+   * 每次签发唯一（登录 / 选厂 / 切厂各换发一次）。业务树的重建键只看「登录身份 × 租户 ×
+   * 登录批次」，不再直接用本字段：选/切服务药厂换发的会话不重建业务树。
+   */
   id: string
   principal: AuthPrincipal
   method: LoginMethod
   qrSource?: QrSource
   loginAt: string
-  /** 待选服务药厂：仅服务商业务身份未选择时由网关附带，选择后不再携带 */
-  pendingPharmas?: ServingPharma[]
-  /** 一次性提示（待激活账号首次登录激活成功）：由业务壳层挂载时消费并 toast */
+  /**
+   * 一次性提示（待激活账号首次登录激活成功）：由业务壳层挂载时消费并 toast。
+   * 登录解耦（2026-12-01）：会话不再附带「待选服务药厂」——选药厂从登录主路径剥离，
+   * 改由药厂业务页按需门禁（PharmaScopedGuard）与右上角入口触发。
+   */
   activationNotice?: string
   /** 本会话由「记住默认登录」恢复签发（免验证码直进默认工作空间） */
   restoredFrom?: "default-login"
@@ -262,7 +275,6 @@ export type LoginFailureCode =
   | "qr-expired"
   | "qr-not-scanned"
   | "qr-identity-unbound"
-  | "role-mobile-only"
 
 export interface LoginFailure {
   code: LoginFailureCode
@@ -290,7 +302,7 @@ export interface DefaultLoginRecord {
   workspaceId: string
   /** 仅展示用；进入授权以 workspaceId 实时校验为准 */
   workspaceName: string
-  /** 服务商业务身份的最近服务药厂（恢复时仍可进入才沿用，否则重走选药厂） */
+  /** 服务商业务身份的最近服务药厂：恢复时仍可进入才沿用；已失效则静默清空、直接进本企业工作台（不回退选药厂门页） */
   currentPharmaTenantId?: string
   /** 本设备标识（审计用；首次保存时生成的稳定随机串） */
   deviceId: string
@@ -423,8 +435,8 @@ export interface AuthGateway {
    */
   listServingPharmas(userId: string, providerTenantId: string): Promise<ServingPharma[]>
   /**
-   * 免重新认证选择/切换服务药厂：基于当前会话主体仅叠加 currentPharma 字段签发；
-   * session.id 变化使业务树重建、数据按所选药厂重置。
+   * 免重新认证选择/切换服务药厂：基于当前会话主体仅叠加 currentPharma 字段签发。
+   * session.id 变化，但业务树不重建（按登录身份键）；药厂业务页按所选药厂重置并取数。
    */
   chooseServingPharma(input: {
     userId: string
@@ -453,8 +465,8 @@ export interface AuthGateway {
   /**
    * 免重新认证切换企业（FR-06）：切换前再次校验目标成员关系/租户状态/可登录身份
    * （需求 §7），通过后换发目标企业上下文会话（session.id 变化使业务树整树重建，
-   * 菜单、角色与数据范围按目标企业重载；目标企业多角色自动合并进同一会话）、
-   * 服务商业务身份附带待选药厂。成功且本设备存在默认登录记录时同步更新默认企业（FR-07）。
+   * 菜单、角色与数据范围按目标企业重载；目标企业多角色自动合并进同一会话）。
+   * 成功且本设备存在默认登录记录时同步更新默认企业（FR-07）。
    */
   switchEnterprise(input: {
     userId: string

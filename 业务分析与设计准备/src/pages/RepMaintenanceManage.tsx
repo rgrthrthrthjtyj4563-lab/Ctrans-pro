@@ -46,7 +46,7 @@ interface Props {
 
 export function RepMaintenanceManage({ addToast }: Props) {
   const { principal } = usePermission();
-  const providerName = principal.realm === 'TENANT' ? principal.tenantName : '当前服务商';
+  const providerName = principal.realm === 'TENANT' ? principal.tenantName : '当前服务提供方';
   const operatorName = principal.name || '企业管理员';
 
   const initial = useMemo(() => createSeedState(operatorName), [operatorName]);

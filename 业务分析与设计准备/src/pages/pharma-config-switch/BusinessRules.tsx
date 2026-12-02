@@ -1,5 +1,5 @@
 /**
- * 业务规则页签：场景导航（含服务商差异角标）+ 规则分组表（生效值/草稿并列展示）。
+ * 业务规则页签：场景导航 + 规则分组表（生效值/草稿并列展示）。
  */
 import { useState } from "react"
 import { ChevronDown, Search } from "lucide-react"
@@ -8,8 +8,6 @@ import {
   PHARMA_RULE_GROUPS,
   PHARMA_SCENARIO_RULE_MAP,
   PHARMA_SWITCH_SCENARIOS,
-  UNIFIED_OWNER,
-  differencesOf,
   getRule,
   isFixedRule,
   sameRule,
@@ -18,8 +16,6 @@ import {
   type SwitchRule,
 } from "../../data/pharmaSwitchRules"
 interface Props {
-  ownerKey: string
-  ownerLabel: string
   scenario: string
   onScenarioChange: (scenario: string) => void
   live: SwitchConfig
@@ -28,8 +24,6 @@ interface Props {
   onEdit: (base: SwitchRule) => void
   /** 「计费方式」行跳转到费用控制对应场景（库存信息 / 流向信息） */
   onFee: (scene: string) => void
-  onlyDiff: boolean
-  onOnlyDiffChange: (value: boolean) => void
   readOnly: boolean
   /** 有费用配置入口的场景：其「计费方式」行显示真实费用规则值（生效 / 含草稿） */
   feeScenes: Record<string, { live: string; merged: string; hasDraft: boolean }>
@@ -42,8 +36,6 @@ function rulesForScene(scene: string): SwitchRule[] {
 }
 
 export function BusinessRules({
-  ownerKey,
-  ownerLabel,
   scenario,
   onScenarioChange,
   live,
@@ -51,8 +43,6 @@ export function BusinessRules({
   drafts,
   onEdit,
   onFee,
-  onlyDiff,
-  onOnlyDiffChange,
   readOnly,
   feeScenes,
 }: Props) {
@@ -60,18 +50,15 @@ export function BusinessRules({
   const [openGroups, setOpenGroups] = useState<Record<string, boolean>>(
     Object.fromEntries(PHARMA_RULE_GROUPS.map((g) => [g.title, g.open])),
   )
-  const isUnified = ownerKey === UNIFIED_OWNER
 
   const renderRow = (base: SwitchRule) => {
-    const active = getRule(live, ownerKey, scenario, base)
-    const next = getRule(merged, ownerKey, scenario, base)
-    const different = !sameRule(next, getRule(merged, UNIFIED_OWNER, scenario, base))
-    if (onlyDiff && !different) return null
+    const active = getRule(live, scenario, base)
+    const next = getRule(merged, scenario, base)
     const changed = !sameRule(active, next)
     const fee = base.name === "计费方式"
     // 库存/流向「计费方式」行读真实费用规则，跳转定位到费用控制对应场景
     const feeInfo = fee ? feeScenes[scenario] : undefined
-    const hasDraft = !!drafts[switchKey(ownerKey, scenario, base.name)]
+    const hasDraft = !!drafts[switchKey(scenario, base.name)]
     return (
       <div className="pcs-rule-row" key={base.name}>
         <div className="pcs-rule-name">{base.name}</div>
@@ -87,10 +74,7 @@ export function BusinessRules({
           )}
         </div>
         <div style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap" }}>
-          <Tag
-            color={different ? "warning" : isUnified ? "brand" : "info"}
-            label={different ? "服务商差异" : isUnified ? "药厂统一" : "沿用药厂"}
-          />
+          <Tag color="brand" label="药厂统一" />
           {hasDraft && <Tag color="warning" label="待发布" />}
         </div>
         <div>
@@ -118,23 +102,11 @@ export function BusinessRules({
           <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="搜索业务场景" aria-label="搜索业务场景" />
         </div>
         <div className="pcs-scenario-list">
-          {filtered.map((s) => {
-            const count = isUnified ? 0 : differencesOf(merged, ownerKey, s).length
-            return (
-              <div className={`pcs-scenario-item ${scenario === s ? "active" : ""}`} key={s}>
-                <button onClick={() => { onScenarioChange(s); onOnlyDiffChange(false) }}>{s}</button>
-                {count > 0 && (
-                  <button
-                    className="pcs-diff-count"
-                    title={`${ownerLabel}有${count}项规则与药厂统一配置不同（含待发布草稿），点击查看`}
-                    onClick={() => { onScenarioChange(s); onOnlyDiffChange(true) }}
-                  >
-                    {count}项差异
-                  </button>
-                )}
-              </div>
-            )
-          })}
+          {filtered.map((s) => (
+            <div className={`pcs-scenario-item ${scenario === s ? "active" : ""}`} key={s}>
+              <button onClick={() => onScenarioChange(s)}>{s}</button>
+            </div>
+          ))}
         </div>
         {filtered.length === 0 && (
           <div className="pcs-scenario-empty">
@@ -150,19 +122,6 @@ export function BusinessRules({
             <p>业务规则决定能否提交；费用控制单独判断是否计费。</p>
           </div>
         </div>
-        {!isUnified && (
-          <div className="pcs-difference-filter">
-            <label>
-              <input
-                type="checkbox"
-                checked={onlyDiff}
-                onChange={(e) => onOnlyDiffChange(e.target.checked)}
-              />
-              只看与药厂不同的规则
-            </label>
-            <span>差异数量包含待发布草稿</span>
-          </div>
-        )}
         <div className="pcs-rule-table-head">
           <span>规则名称</span>
           <span>当前生效值 / 草稿</span>
@@ -170,7 +129,7 @@ export function BusinessRules({
           <span>配置来源</span>
           <span />
         </div>
-        {scenario === "医院拜访" && !onlyDiff
+        {scenario === "医院拜访"
           ? PHARMA_RULE_GROUPS.map((g) => (
               <div className="pcs-rule-group" key={g.title}>
                 <div className="pcs-group-head">
@@ -187,12 +146,6 @@ export function BusinessRules({
               </div>
             ))
           : rulesForScene(scenario).map(renderRow)}
-        {onlyDiff && differencesOf(merged, ownerKey, scenario).length === 0 && (
-          <div className="pcs-scenario-empty">
-            本场景全部沿用药厂统一配置
-            <button className="pcs-text-btn" onClick={() => onOnlyDiffChange(false)}>查看全部规则</button>
-          </div>
-        )}
       </section>
     </div>
   )

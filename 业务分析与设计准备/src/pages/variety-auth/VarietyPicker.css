@@ -1,0 +1,36 @@
+/* 品种授权选择器（VarietyPicker）：在 MultiSelect 的 ms- 基础样式上叠加 va- 行布局 */
+/* 触发器：整条空白区都可点开，占位文字靠左、箭头靠右 */
+.va-field { cursor: default; }
+.va-field .ms-placeholder { margin-right: auto; }
+.va-field .ms-toggle { flex: 1 0 28px; justify-content: flex-end; }
+
+/* 一行 = 一个品种的一个规格：复选框 + 主行「通用名 规格」+ 副行批准文号 */
+.va-row { border-radius: 6px; }
+.va-row:hover { background: var(--color-canvas); }
+.va-row.is-selected { background: var(--color-brand-subtle); }
+.va-choice {
+  display: grid;
+  grid-template-columns: 16px minmax(0, 1fr);
+  align-items: start;
+  gap: 10px;
+  padding: 8px 10px;
+  cursor: pointer;
+}
+.va-choice.is-disabled { cursor: not-allowed; color: var(--color-text-2); }
+.va-choice input {
+  appearance: auto;
+  width: 16px;
+  height: 16px;
+  margin: 2px 0 0;
+  accent-color: var(--color-brand);
+}
+.va-choice input:focus-visible { outline: 2px solid var(--color-brand); outline-offset: 1px; }
+
+/* 副行：批准文号（小灰字）/ 不可选原因 */
+.va-sub {
+  display: block;
+  font-size: var(--fs-11);
+  font-weight: 400;
+  line-height: 16px;
+  color: var(--color-text-3);
+}

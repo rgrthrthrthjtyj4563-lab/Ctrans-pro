@@ -5,6 +5,7 @@ import { Button } from "../components/Button"
 import { ConfirmDialog } from "../components/ConfirmDialog"
 import type { ToastMessage } from "../components/Toast"
 import { DEFAULT_SETTINGS, appendSettingsLog, getSettings, getSettingsLogs, saveSettings, type PerformanceSettings } from "../data/performanceData"
+import { usePermission } from "../context/PermissionContext"
 
 const card: React.CSSProperties = { background: "#fff", border: "1px solid var(--color-border)", borderRadius: 8, padding: "14px 16px" }
 const input: React.CSSProperties = { height: 32, width: 110, border: "1px solid #D0D5DD", borderRadius: 6, padding: "0 10px", fontFamily: "ui-monospace, SFMono-Regular, Menlo, Consolas, monospace", fontSize: 13, textAlign: "right" }
@@ -21,6 +22,9 @@ function changeSummary(before: PerformanceSettings, after: PerformanceSettings) 
 }
 
 export function PerformanceSettings({ addToast, operator }: { addToast: (msg: Omit<ToastMessage, "id">) => void; operator: string }) {
+  const { can, previewReadOnly } = usePermission()
+  // 服务商菜单按身份固定：无「维护评级与系数」权限的角色（如服务专员）进页只读，不显示保存与恢复
+  const canEdit = can("performance-settings", "edit") && !previewReadOnly
   const active = getSettings()
   const [draft, setDraft] = useState<PerformanceSettings>(active)
   const [resetConfirm, setResetConfirm] = useState(false)
@@ -54,7 +58,7 @@ export function PerformanceSettings({ addToast, operator }: { addToast: (msg: Om
             {["服务程序", "服务态度及专业水平", "服务记录准确性", "服务预算匹配度"].map((name, index) => <div key={name}><label style={label}>{name}</label><div style={{ display: "flex", gap: 5, alignItems: "center" }}><input style={{ ...input, width: "100%" }} type="number" min={0} step={1} value={draft.weights[index]} onChange={(event) => setWeight(index, Number(event.target.value))} /><span style={{ fontSize: 12 }}>%</span></div></div>)}
           </div><div style={{ marginTop: 8, fontSize: 12, color: weightTotal === 100 ? "#248A5A" : "#C73A3A" }}>合计 {weightTotal}% {weightTotal === 100 ? "✓" : "· 四项权重合计须为 100%"}</div></section>
           <section style={card}><div style={{ display: "flex", alignItems: "end", gap: 14, flexWrap: "wrap" }}><div><div style={{ fontSize: 14, fontWeight: 600 }}>实发金额上限 <span style={{ fontSize: 12, color: "#667085", fontWeight: 400 }}>阶段二 / 直达</span></div><label style={{ ...label, marginTop: 8 }}>上限比例 X（%）</label><input style={input} type="number" min={0.01} step={1} value={Math.round(draft.capRatio * 100)} onChange={(event) => update("capRatio", Number(event.target.value) / 100)} /></div><span style={{ fontSize: 12, color: "#667085", paddingBottom: 8 }}>完成工作量 ¥600 × {Math.round(draft.capRatio * 100)}% = 上限 ¥{(600 * draft.capRatio).toFixed(0)}</span></div></section>
-          <div style={{ display: "flex", gap: 10 }}><Button variant="primary" size="sm" disabled={!valid} onClick={save}>保存并生效</Button><Button variant="ghost" size="sm" onClick={() => setResetConfirm(true)}>恢复默认</Button></div>
+          {canEdit && <div style={{ display: "flex", gap: 10 }}><Button variant="primary" size="sm" disabled={!valid} onClick={save}>保存并生效</Button><Button variant="ghost" size="sm" onClick={() => setResetConfirm(true)}>恢复默认</Button></div>}
         </div>
         <aside style={{ ...card, padding: 0, overflow: "hidden" }}><div style={{ display: "flex", alignItems: "center", gap: 8, padding: "12px 14px", borderBottom: "1px solid var(--color-border)" }}><History size={16} color="var(--color-brand)" /><b style={{ fontSize: 14 }}>配置变更日志</b></div>{logsToShow.length === 0 ? <div style={{ padding: 16, fontSize: 12.5, color: "#667085" }}>暂无变更记录。首次保存后将记录操作人、时间与变更内容。</div> : <div>{logsToShow.map((log) => <div key={log.id} style={{ padding: "12px 14px", borderBottom: "1px solid #F2F4F7" }}><div style={{ fontSize: 12.5, color: "var(--color-text-1)", lineHeight: 1.5 }}>{log.summary}</div><div style={{ marginTop: 5, fontSize: 11.5, color: "#667085" }}>{log.changedAt} · {log.operator}</div></div>)}</div>}</aside>
       </div>

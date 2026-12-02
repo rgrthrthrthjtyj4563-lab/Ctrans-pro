@@ -166,14 +166,14 @@ export const DEFAULT_ACCESS_TEMPLATE_ITEMS: AccessTemplateItem[] = [
   }),
   builtinItem({
     key: 'poa', group: '人员资质', name: '授权委托书', kind: 'file', required: true,
-    templateRef: { fileName: '授权委托书模板_V2026.docx', note: '服务商可下载对照出具' },
+    templateRef: { fileName: '授权委托书模板_V2026.docx', note: '服务提供方可下载对照出具' },
   }),
   builtinItem({
     key: 'medical-quals', group: '人员资质', name: '医学相关人员资质证明', kind: 'image', required: true, minCount: 2,
   }),
   builtinItem({
     key: 'compliance-letter', group: '合规承诺', name: '合规承诺书', kind: 'file', required: true,
-    templateRef: { fileName: '反商业贿赂承诺书模板_V2026.1.docx', note: '服务商可下载对照出具' },
+    templateRef: { fileName: '反商业贿赂承诺书模板_V2026.1.docx', note: '服务提供方可下载对照出具' },
   }),
   builtinItem({
     key: 'nda', group: '合规承诺', name: '保密协议', kind: 'file', required: false,
@@ -291,6 +291,8 @@ const VENDOR_SMART = { tenantId: 'org-provider-smart', name: '智联科技有限
 const VENDOR_KANGSHENG = { tenantId: 'org-provider-kangsheng', name: '康晟云服科技有限公司', creditCode: '91370100MA03IJKL56', legalRep: '孙嘉', address: '济南市高新区舜华路 200 号', contactName: '孙嘉', contactMobile: '13700003333' };
 const VENDOR_YONGTAI = { tenantId: 'org-provider-yongtai', name: '永泰汇通推广有限公司', creditCode: '91330000MA04MNOP78', legalRep: '郑伟', address: '杭州市西湖区文三路 90 号', contactName: '郑伟', contactMobile: '13600004444' };
 const VENDOR_TAIHE = { tenantId: 'org-rt-taihe', name: '泰合医学推广有限公司', creditCode: '91330108MA6KJW3N5A', legalRep: '骆佳', address: '浙江省杭州市滨江区江南大道 100 号', contactName: '骆佳', contactMobile: '13809120119' };
+/** 恒达推广：服务商演示四态之一「准入审核中」——有在途审核任务（VA-015），尚无合作关系 */
+const VENDOR_HENGDA = { tenantId: 'org-rt-hengda', name: '恒达推广服务有限公司', creditCode: '91330108MA7KQ2XT4B', legalRep: '唐悦', address: '浙江省杭州市滨江区江陵路 88 号', contactName: '唐悦', contactMobile: '13809120121' };
 
 /** 系统内服务商主体的信用代码内置映射（合作关系批量导入检索兜底：registry 未登记的演示服务商 org） */
 export const PROVIDER_USCC_OF_ORG: Record<string, { name: string; uscc: string }> = {
@@ -298,6 +300,7 @@ export const PROVIDER_USCC_OF_ORG: Record<string, { name: string; uscc: string }
   [VENDOR_SMART.tenantId]: { name: VENDOR_SMART.name, uscc: VENDOR_SMART.creditCode },
   [VENDOR_KANGSHENG.tenantId]: { name: VENDOR_KANGSHENG.name, uscc: VENDOR_KANGSHENG.creditCode },
   [VENDOR_YONGTAI.tenantId]: { name: VENDOR_YONGTAI.name, uscc: VENDOR_YONGTAI.creditCode },
+  [VENDOR_HENGDA.tenantId]: { name: VENDOR_HENGDA.name, uscc: VENDOR_HENGDA.creditCode },
   [VENDOR_TAIHE.tenantId]: { name: VENDOR_TAIHE.name, uscc: VENDOR_TAIHE.creditCode },
 };
 
@@ -312,7 +315,8 @@ const FULL_MATERIALS = {
   'qaa': ['质量保证协议-盖章版.pdf'],
 };
 
-function seedRecords(): VendorAccessRecord[] {
+/** 准入任务种子清单（导出供服务商演示四态回归测试核对：每个演示账号对应的在途任务 / 状态确实存在） */
+export function seedRecords(): VendorAccessRecord[] {
   return [
     // VA-001 百益→东方恒业：待服务商提交（陈伟登录主演示路径）
     {
@@ -445,7 +449,7 @@ function seedRecords(): VendorAccessRecord[] {
       ...baseTask({
         id: 'VA-007', pharma: PHARMA_BAIYI, provider: null, template: T['org-pharma'][0],
         history: [
-          { id: 'VH-021', action: '创建任务', operator: '王敏', role: '企业管理员 · 合规部', time: '2026-09-20 16:30', comment: '已生成准入码，待服务商发起准入。' },
+          { id: 'VH-021', action: '创建任务', operator: '王敏', role: '企业管理员 · 合规部', time: '2026-09-20 16:30', comment: '已生成准入码，待服务提供方发起准入。' },
         ],
       }),
       status: '待领取',
@@ -616,6 +620,24 @@ function seedRecords(): VendorAccessRecord[] {
         'qaa': { verdict: 'reject', reason: '质量保证协议缺少质量负责人签字页，请补充完整后重新上传。' },
       },
     },
+    // VA-015 百益→恒达推广：审核中（服务商演示四态之一「准入审核中」的唯一在途任务——
+    // 恒达尚无合作关系，唐悦登录后工作台为「准入进行中」引导页，业务页被拦截）
+    {
+      ...baseTask({
+        id: 'VA-015', pharma: PHARMA_BAIYI, provider: VENDOR_HENGDA, template: T['org-pharma'][0],
+        history: [
+          { id: 'VH-050', action: '提交', operator: '唐悦', role: '服务提供商', time: '2026-11-28 11:20', comment: '已按材料模板逐项上传，提交药厂审核。' },
+          { id: 'VH-049', action: '发起', operator: '唐悦', role: '服务提供商', time: '2026-11-28 11:05' },
+          { id: 'VH-048', action: '创建任务', operator: '王敏', role: '企业管理员 · 合规部', time: '2026-11-28 11:00' },
+        ],
+      }),
+      status: '审核中',
+      createdAt: '2026-11-28 11:00',
+      admissionCode: 'HD5N8WQK',
+      claimedAt: '2026-11-28 11:05',
+      submittedAt: '2026-11-28 11:20',
+      attachments: FULL_MATERIALS,
+    },
   ];
 }
 
@@ -643,7 +665,7 @@ export function validateApplication(
   const insufficient: AccessTemplateItem[] = [];
   const missingForms: AccessTemplateItem[] = [];
   for (const item of items) {
-    if (item.kind === 'checklist') continue; // 审核方核查项，服务商不作答
+    if (item.kind === 'checklist') continue; // 审核方核查项，服务提供方不作答
     if (isUploadKind(item.kind)) {
       const files = (input.attachments[item.key] ?? []).filter((f) => f.trim());
       // 文件类固定一份（上传端仅保留一份）；图片类按模板设置的最少张数校验
@@ -680,7 +702,10 @@ function loadPersisted(): PersistState | null {
     if (!raw) return null;
     const parsed = JSON.parse(raw) as PersistState;
     if (parsed.v !== 11 || !parsed.records || !parsed.pharmaTemplates) return null;
-    return parsed;
+    // 追加种子补种：已有浏览器不会重播种子，晚于持久化数据加入的种子任务（如 VA-015 审核中演示）
+    // 按 id 并入，不触碰任何已有记录
+    const missing = seedRecords().filter((s) => !parsed.records.some((r) => r.id === s.id));
+    return missing.length ? { ...parsed, records: [...parsed.records, ...missing] } : parsed;
   } catch {
     return null;
   }
@@ -728,7 +753,7 @@ export function VendorAccessProvider({ children }: { children: ReactNode }) {
   const auditAccess = useCallback(
     (action: string, target: string, reason: string, afterSummary?: string, beforeSummary?: string) => {
       logAudit({
-        module: '服务商准入',
+        module: '服务提供方准入',
         action,
         target,
         resource: 'vendor-access',
@@ -795,7 +820,7 @@ export function VendorAccessProvider({ children }: { children: ReactNode }) {
       if (!isVendorSide) return { error: '当前角色无准入材料提交权限' };
       const task = records.find((r) => r.id === taskId);
       if (!task) return { error: '任务不存在' };
-      if (task.providerTenantId !== myTenantId) return { error: '该任务未绑定本服务商主体，无权操作' };
+      if (task.providerTenantId !== myTenantId) return { error: '该任务未绑定本服务提供方主体，无权操作' };
       if (allowed.length && !allowed.includes(task.status)) {
         return { error: `当前任务状态为「${task.status}」，不可${actionLabel}` };
       }
@@ -1057,7 +1082,7 @@ export function VendorAccessProvider({ children }: { children: ReactNode }) {
         createdAt: now,
         createdBy: operator.name,
         admissionCode: code,
-        history: [{ id: nextHistoryId(), action: '创建任务', operator: operator.name, role: principalRoleLabel, time: now, comment: `模板：${template.name} ${templateVersionLabel(template)}；准入码 ${code} 已生成（一次性，待服务商发起准入）` }],
+        history: [{ id: nextHistoryId(), action: '创建任务', operator: operator.name, role: principalRoleLabel, time: now, comment: `模板：${template.name} ${templateVersionLabel(template)}；准入码 ${code} 已生成（一次性，待服务提供方发起准入）` }],
       };
       setRecords((prev) => [created, ...prev]);
       auditAccess('创建准入任务', `${pharmaName} · 准入码 ${code}`, '药厂创建任务并生成一次性准入码（撮合线下进行）', `状态：— → 待领取 · ${now} · 模板 ${template.name} ${templateVersionLabel(template)}`);
@@ -1088,7 +1113,7 @@ export function VendorAccessProvider({ children }: { children: ReactNode }) {
   const claimTask = useCallback(
     (code: string): VendorAccessOpResult => {
       if (!isVendorSide) return { ok: false, error: '当前角色无发起准入权限' };
-      if (!myTenantId) return { ok: false, error: '仅服务商侧可发起准入' };
+      if (!myTenantId) return { ok: false, error: '仅服务提供方侧可发起准入' };
       const key = code.trim().toUpperCase();
       if (key.length !== 8) return { ok: false, error: '请输入 8 位准入码' };
       // 演示固定码 12345678：命中任意待领取任务（按创建时间最早优先）
@@ -1107,10 +1132,10 @@ export function VendorAccessProvider({ children }: { children: ReactNode }) {
           error: `贵司与「${task.pharmaName}」已在合作中（${existingRel.source === 'manual' ? '外部已准入' : '已完成准入'}），无需重复准入`,
         };
       }
-      if (existingRel?.status === 'paused') {
+      if (existingRel?.status === 'stopped') {
         return {
           ok: false,
-          error: `贵司与「${task.pharmaName}」的合作当前处于暂停状态，请由药厂在合作关系中恢复合作，无需重新准入`,
+          error: `贵司与「${task.pharmaName}」的合作当前处于已停止状态，请由药厂在合作关系中恢复合作，无需重新准入`,
         };
       }
       // 同方向在途拦截：该药厂 × 本服务商已有待服务商提交/审核中/已驳回任务时不允许重复发起
@@ -1132,11 +1157,11 @@ export function VendorAccessProvider({ children }: { children: ReactNode }) {
       setRecords((prev) =>
         prev.map((r) =>
           r.id === task.id
-            ? { ...r, providerTenantId: myTenantId, status: '待服务商提交', claimedAt: now, history: pushHistory(r, '发起', '输入准入码发起准入，绑定本服务商主体。') }
+            ? { ...r, providerTenantId: myTenantId, status: '待服务商提交', claimedAt: now, history: pushHistory(r, '发起', '输入准入码发起准入，绑定本服务提供方主体。') }
             : r,
         ),
       );
-      auditAccess('发起准入', `${task.pharmaName} × ${principal.realm === 'TENANT' ? principal.tenantName : ''}`, `输入准入码 ${key} 发起准入${key === DEMO_ADMISSION_CODE ? '（演示固定码）' : '（一次性消费）'}`, `状态：待领取 → 待服务商提交 · ${now}`);
+      auditAccess('发起准入', `${task.pharmaName} × ${principal.realm === 'TENANT' ? principal.tenantName : ''}`, `输入准入码 ${key} 发起准入${key === DEMO_ADMISSION_CODE ? '（演示固定码）' : '（一次性消费）'}`, `状态：待领取 → 待服务提供方提交 · ${now}`);
       return { ok: true, taskId: task.id };
     },
     [auditAccess, isVendorSide, myTenantId, principal, pushHistory, records],
@@ -1230,11 +1255,11 @@ export function VendorAccessProvider({ children }: { children: ReactNode }) {
       if (g.error || !g.task) return { ok: false, error: g.error };
       const task = g.task;
       // 审核中任务必已发起（providerTenantId 有值）；防御式校验
-      if (!task.providerTenantId) return { ok: false, error: '任务未绑定服务商，无法审核（本地模拟数据异常）' };
+      if (!task.providerTenantId) return { ok: false, error: '任务未绑定服务提供方，无法审核（本地模拟数据异常）' };
       // 准入→合作联动：通过前校验对方平台服务正常，随后创建/激活合作关系
       const providerTenant = tenantById(task.providerTenantId);
       if (!providerTenant) {
-        return { ok: false, error: `未找到「${task.vendorName || task.providerTenantId}」的服务商企业登记，无法核对合作关系` };
+        return { ok: false, error: `未找到「${task.vendorName || task.providerTenantId}」的服务提供方企业登记，无法核对合作关系` };
       }
       if (!tenantLoginAllowed(task.providerTenantId)) {
         return { ok: false, error: '对方平台服务已暂停，暂不可通过准入' };
@@ -1346,7 +1371,7 @@ export function VendorAccessProvider({ children }: { children: ReactNode }) {
             : r,
         ),
       );
-      auditAccess('提交准入材料', `${task.pharmaName} × ${task.vendorName}`, '服务商在任务授权范围内提交材料', `状态：${task.status} → 审核中 · ${now}`);
+      auditAccess('提交准入材料', `${task.pharmaName} × ${task.vendorName}`, '服务提供方在任务授权范围内提交材料', `状态：${task.status} → 审核中 · ${now}`);
       return { ok: true };
     },
     [auditAccess, isVendorSide, pushHistory, vendorGuard],

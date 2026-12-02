@@ -2,7 +2,6 @@ import {
   ArrowUpRight,
   Bell,
   Building2,
-  CheckCircle2,
   ChevronDown,
   LogOut,
   MoonStar,
@@ -12,12 +11,10 @@ import {
   TabletSmartphone,
   UserCircle,
 } from "lucide-react"
-import {
-  DEMO_ACCOUNT_GROUPS,
-  DEMO_ACCOUNT_HINTS,
-  type DemoAccountHint,
-} from "../auth/authProfiles"
+import { DemoAccountList } from "./DemoAccountList"
+import { DEMO_ACCOUNT_HINTS, type DemoAccountHint } from "../auth/authProfiles"
 import type { AuthPrincipal } from "../auth/authTypes"
+import { resolveEnterpriseByCode } from "../data/tenantRegistry"
 import "./UserMenu.css"
 
 export interface UserMenuProps {
@@ -35,7 +32,7 @@ export interface UserMenuProps {
   /** 完整移动端演示是否正在体验中（显示「体验中」徽章） */
   fullMobileDemoActive: boolean
   switchingAccount: string | null
-  onSwitchAccount: (account: string) => void
+  onSwitchAccount: (hint: DemoAccountHint) => void
   onSignOut: () => void
   /** 演示入口（原型未实现的页面）统一 toast 提示 */
   onNotice: (title: string) => void
@@ -67,15 +64,9 @@ export function UserMenu({
   onOpenAccountSecurity,
   narrow,
 }: UserMenuProps) {
-  // 切换角色卡片：按分组顺序展平，分组名进卡片（对齐设计稿），排除当前登录账号
-  const cards: Array<{ hint: DemoAccountHint; groupLabel: string }> = []
-  for (const group of DEMO_ACCOUNT_GROUPS) {
-    for (const hint of DEMO_ACCOUNT_HINTS) {
-      if (hint.group === group.key && hint.userId !== principal.userId) {
-        cards.push({ hint, groupLabel: group.label })
-      }
-    }
-  }
+  const currentDemoAccount = open ? DEMO_ACCOUNT_HINTS.find((hint) =>
+    hint.userId === principal.userId && resolveEnterpriseByCode(hint.enterpriseCode)?.enterpriseId === principal.workspaceId
+  ) : undefined
 
   return (
     <div className="um-root">
@@ -149,15 +140,17 @@ export function UserMenu({
               </button>
               {/* 切换企业入口已砍（2026-09-18 拍板）：跨企业=退出登录后用另一家企业编码重新登录；
                   多企业身份场景保留在登录链路（EnterpriseSwitchGate/网关代码沉睡可回滚） */}
+              {/* 服务商会话一律可见（登录解耦 2026-12-01）：未选服务药厂时是「选择服务药厂」，
+                  已选后是「切换服务药厂」；当前药厂名在上方信息区展示 */}
               {canSwitchPharma && (
                 <button
                   type="button"
                   className="um-quick-btn"
                   onClick={onSwitchPharma}
-                  title={servingPharmaName ? `当前服务药厂：${servingPharmaName}` : undefined}
+                  title={servingPharmaName ? `当前服务药厂：${servingPharmaName}` : "尚未选择服务药厂"}
                 >
                   <Building2 size={14} className="um-ic-brand" aria-hidden />
-                  <span>切换服务药厂</span>
+                  <span>{servingPharmaName ? "切换服务药厂" : "选择服务药厂"}</span>
                 </button>
               )}
             </div>
@@ -190,45 +183,14 @@ export function UserMenu({
             <section className="um-section">
               <div className="um-section-head">
                 <span className="um-section-label">
-                  <Repeat size={11} aria-hidden /> 切换角色
+                  <Repeat size={11} aria-hidden /> 演示账号速查
                 </span>
-                <span className="um-section-hint">回到工作台并重置演示</span>
               </div>
-              <div className="um-cards">
-                {cards.map(({ hint, groupLabel }) => (
-                  <button
-                    key={hint.userId}
-                    type="button"
-                    className="um-card"
-                    disabled={switchingAccount !== null}
-                    onClick={() => onSwitchAccount(hint.account)}
-                    title={hint.scene}
-                  >
-                    <span className="um-card-group">{groupLabel}</span>
-                    <span className="um-card-line">
-                      <span className="um-card-name">
-                        {hint.name}
-                        <span className="um-card-account">{hint.account}</span>
-                      </span>
-                      {switchingAccount === hint.account ? (
-                        <span className="um-card-switching">切换中…</span>
-                      ) : (
-                        <CheckCircle2 size={14} className="um-card-check" aria-hidden />
-                      )}
-                    </span>
-                    <span className="um-card-role">
-                      {hint.roleName} · {hint.orgName}
-                    </span>
-                    <span className="um-card-tags">
-                      {hint.tags.map((tag, i) => (
-                        <span key={tag} className={i === 0 ? "um-tag" : "um-tag um-tag--brand"}>
-                          {tag}
-                        </span>
-                      ))}
-                    </span>
-                  </button>
-                ))}
-              </div>
+              <DemoAccountList
+                onSelect={onSwitchAccount}
+                currentUserId={currentDemoAccount?.userId}
+                switching={switchingAccount !== null}
+              />
             </section>
 
             <section className="um-section">

@@ -83,7 +83,7 @@ export function ContractManagement({ addToast, navFocus }: Props) {
       }
     }
     for (const rel of relationshipsOfPharma(pharmaTenantId)) {
-      if (rel.status !== 'active' || byProvider.has(rel.providerTenantId)) continue;
+      if (byProvider.has(rel.providerTenantId)) continue;
       byProvider.set(rel.providerTenantId, {
         row: { providerTenantId: rel.providerTenantId, vendorName: tenantNameOf(rel.providerTenantId) },
         approvedAt: rel.effectiveFrom,
@@ -195,21 +195,21 @@ export function ContractManagement({ addToast, navFocus }: Props) {
     <div style={{ display: 'flex', flexDirection: 'column', height: '100%' }}>
       <PageHeader
         title="合同管理"
-        description="管理已准入服务商的线下签署合同与归档文件。"
+        description="管理已准入服务提供方的线下签署合同与归档文件。"
       />
       <div style={{ flex: 1, overflow: 'auto', padding: 16 }}>
         {/* 合同列表 */}
         <div style={{ background: '#fff', border: '1px solid var(--color-border)', borderRadius: 8, overflow: 'hidden' }}>
           {rows.length === 0 ? (
             <EmptyState
-              title="暂无已合作服务商"
-              description="服务商通过「服务商准入」审核或线下准入批量导入建立合作后进入本列表，即可上传并归档双方已签署的合同。"
+              title="暂无已合作服务提供方"
+              description="服务提供方通过「服务提供方准入」审核或线下准入批量导入建立合作后进入本列表，即可上传并归档双方已签署的合同。"
             />
           ) : (
             <div style={{ overflowX: 'auto' }}>
               <table style={{ width: '100%', borderCollapse: 'collapse', minWidth: 860 }}>
                 <thead>
-                  <tr>{['服务商', '合同文件名称', '上传人', '上传时间', '合同归档状态', '操作'].map((h) => (
+                  <tr>{['服务提供方', '合同文件名称', '上传人', '上传时间', '合同归档状态', '操作'].map((h) => (
                     <th key={h} style={{ padding: '10px 14px', textAlign: 'left', fontSize: 'var(--fs-12)', fontWeight: 600, color: '#667085', borderBottom: '1px solid var(--color-border)', background: '#F9FAFB', whiteSpace: 'nowrap' }}>{h}</th>
                   ))}</tr>
                 </thead>
@@ -279,7 +279,7 @@ export function ContractManagement({ addToast, navFocus }: Props) {
         </div>
         <div style={{ marginTop: 10, fontSize: 'var(--fs-12)', color: '#9CA3AF', display: 'flex', alignItems: 'center', gap: 6 }}>
           <Info size={12} />
-          上传后合同立即归档，仅用于合作留档与后续审计查阅；删除后该服务商恢复为「待上传」。
+          上传后合同立即归档，仅用于合作留档与后续审计查阅；删除后该服务提供方恢复为「待上传」。
         </div>
       </div>
 
@@ -301,7 +301,7 @@ export function ContractManagement({ addToast, navFocus }: Props) {
         {upload && (
           <div style={{ display: 'grid', gap: 12 }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 'var(--fs-13)' }}>
-              <span style={{ color: '#6B7280' }}>服务商</span>
+              <span style={{ color: '#6B7280' }}>服务提供方</span>
               <strong>{upload.vendorName}</strong>
               <span style={{ fontSize: 'var(--fs-12)', color: '#248A5A' }}>· 已完成准入</span>
             </div>
@@ -356,7 +356,7 @@ export function ContractManagement({ addToast, navFocus }: Props) {
 
             {upload.mode === 'replace' && (
               <div style={{ padding: '9px 12px', borderRadius: 6, background: '#FEF3E2', border: '1px solid #F5D99A', fontSize: 'var(--fs-12)', color: '#92400E', lineHeight: 1.7 }}>
-                替换后将以新文件作为该服务商的当前归档，原归档文件不再保留。
+                替换后将以新文件作为该服务提供方的当前归档，原归档文件不再保留。
               </div>
             )}
           </div>
@@ -381,7 +381,7 @@ export function ContractManagement({ addToast, navFocus }: Props) {
             <div style={{ fontSize: 'var(--fs-14)', lineHeight: 1.7 }}>
               确认删除合同文件「<strong>{del.fileName}</strong>」吗？
               <br />
-              删除后，该服务商会恢复为「待上传」。
+              删除后，该服务提供方会恢复为「待上传」。
             </div>
           </div>
         )}

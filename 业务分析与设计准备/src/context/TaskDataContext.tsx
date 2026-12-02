@@ -7,7 +7,14 @@ import {
   useState,
   type ReactNode,
 } from "react"
-import { effectiveProviderAuthRows, membershipActive, membershipsOfUser, subscribeCooperation } from "../data/cooperationModel"
+import {
+  checkProviderDispatchable,
+  effectiveProviderAuthRows,
+  membershipActive,
+  membershipsOfUser,
+  subscribeCooperation,
+  tenantNameOf,
+} from "../data/cooperationModel"
 import { allUsers } from "../data/tenantRegistry"
 import { takeoverWorkloadOnTask } from "../data/taskTakeover"
 import { useMessageCenter, providerAdminOf, providerOrgByName } from "./MessageCenterContext"
@@ -130,7 +137,7 @@ export const DEMO_NOW = "2026-08-24 12:00"
 const ROLE_ACTOR: Record<Role, string> = {
   药厂销售部门: "李强",
   药厂合规部门: "合规管理员",
-  服务提供商: "服务商",
+  服务提供商: "服务提供方",
 }
 
 export interface MutationResult<T = void> {
@@ -262,7 +269,7 @@ export function displayStatusOf(
   task: Task,
 ): { main: string; aux?: string; owner: string } {
   if (task.taskStatus === "待确认")
-    return { main: "待服务商确认", owner: "服务提供商" }
+    return { main: "待服务提供方确认", owner: "服务提供方" }
   if (task.taskStatus === "已撤销") return { main: "已撤销", owner: "—" }
   if (task.taskStatus === "已结算") return { main: "已结算", owner: "—" }
   if (task.reconStatus === "对账中")
@@ -271,7 +278,7 @@ export function displayStatusOf(
     return { main: "执行中", aux: "报告待审核", owner: "药厂" }
   return {
     main: "执行中",
-    owner: hasPromoItems(task) ? "服务提供商" : "服务提供商",
+    owner: "服务提供方",
   }
 }
 
@@ -548,19 +555,21 @@ export function TaskDataProvider({ children }: { children: ReactNode }) {
   )
   const auths = useMemo<VarietyProviderAuth[]>(() => {
     void cooperationVersion
-    return effectiveProviderAuthRows().flatMap((row) =>
-      row.varietyNames.map((name) => {
+    return effectiveProviderAuthRows().flatMap((row) => {
+      const pharmaHolder = tenantNameOf(row.pharmaTenantId)
+      return row.varietyNames.map((name) => {
         const variety = varieties.find((v) => v.tradeName.startsWith(name))
         return {
           id: `${row.id}:${name}`,
           provider: row.provider,
           varietyId: variety?.id ?? name,
           varietyName: variety?.tradeName ?? name,
-          holder: variety?.holder ?? DEMO_HOLDER,
+          // 严格记录授权归属药厂，支持多药厂发包隔离（甲停不影响乙）
+          holder: pharmaHolder || variety?.holder || DEMO_HOLDER,
           regions: row.regions,
         }
-      }),
-    )
+      })
+    })
   }, [cooperationVersion, varieties])
   const [priceBooks, setPriceBooks] = useState<PriceBook[]>(() =>
     clone(seedPriceBooks),
@@ -603,7 +612,7 @@ export function TaskDataProvider({ children }: { children: ReactNode }) {
         time: DEMO_NOW,
         operator,
         action: "停用工作组",
-        impact: "新任务改为三级链：服务商直接把工作量分配给专员；组长不再参与拆解与填报审核；存量任务按创建时链路继续执行。",
+        impact: "新任务改为三级链：服务提供方直接把工作量分配给专员；组长不再参与拆解与填报审核；存量任务按创建时链路继续执行。",
       }
       const updated: ExecutionChain = {
         nodes: chainNodesOf(false),
@@ -647,7 +656,7 @@ export function TaskDataProvider({ children }: { children: ReactNode }) {
 
   const validateSubAuth = useCallback(
     (input: CreateSubAuthInput): MutationResult<Variety> => {
-      if (!input.provider) return { ok: false, error: "请选择服务提供商" }
+      if (!input.provider) return { ok: false, error: "请选择服务提供方" }
       if (!input.targetName)
         return { ok: false, error: `请选择${input.targetType}` }
       if (!input.varietyId) return { ok: false, error: "请选择品种" }
@@ -802,7 +811,7 @@ export function TaskDataProvider({ children }: { children: ReactNode }) {
 
   const createBudgetPlan = useCallback(
     (input: CreateBudgetPlanInput): MutationResult<BudgetPlan> => {
-      if (!input.provider) return { ok: false, error: "请选择服务商" }
+      if (!input.provider) return { ok: false, error: "请选择服务提供方" }
       if (!input.varieties?.length)
         return { ok: false, error: "请选择覆盖品种" }
       if (!input.regions?.length) return { ok: false, error: "请选择覆盖地区" }
@@ -812,7 +821,7 @@ export function TaskDataProvider({ children }: { children: ReactNode }) {
         (p) => p.year === input.year && p.provider === input.provider,
       )
       if (dup)
-        return { ok: false, error: "同年度、同服务商已有预算行，请直接编辑" }
+        return { ok: false, error: "同年度、同服务提供方已有预算行，请直接编辑" }
       const authorizedVarieties = varietiesOfProvider(auths, input.provider)
       for (const variety of input.varieties) {
         if (!authorizedVarieties.includes(variety)) {
@@ -909,7 +918,13 @@ export function TaskDataProvider({ children }: { children: ReactNode }) {
     ): MutationResult<Task> => {
       if (role !== "药厂销售部门")
         return { ok: false, error: "仅药厂企业管理员可以创建任务" }
-      if (!input.provider) return { ok: false, error: "请选择服务提供商" }
+      if (!input.provider) return { ok: false, error: "请选择服务提供方" }
+      // 提交时实时复核发包药厂与目标服务商的最新合作状态（草稿、复制、并发停止均在此拦截）
+      const targetPharma = input.holderPharma || DEMO_HOLDER
+      const coopCheck = checkProviderDispatchable(targetPharma, input.provider)
+      if (!coopCheck.ok) {
+        return { ok: false, error: coopCheck.error || "与该服务提供方的合作已停止，请重新选择服务提供方" }
+      }
       if (!input.varieties?.length) return { ok: false, error: "请选择品种" }
       if (!input.regions?.length) return { ok: false, error: "请选择服务地区" }
       if (!input.startDate || !input.endDate)
@@ -957,10 +972,11 @@ export function TaskDataProvider({ children }: { children: ReactNode }) {
         }
       }
 
+      const pharmaAuths = auths.filter((a) => !input.holderPharma || a.holder === input.holderPharma)
       const itemPairs = new Set(items.map((it) => `${it.variety}|${it.region}`))
       for (const pair of itemPairs) {
         const [variety, region] = pair.split("|")
-        if (!isPairAuthorized(auths, input.provider, variety, region)) {
+        if (!isPairAuthorized(pharmaAuths, input.provider, variety, region)) {
           return {
             ok: false,
             error: `${input.provider} 未获得「${variety}」在「${region}」的授权`,
@@ -969,7 +985,7 @@ export function TaskDataProvider({ children }: { children: ReactNode }) {
       }
       for (const variety of input.varieties) {
         for (const region of input.regions) {
-          if (!isPairAuthorized(auths, input.provider, variety, region)) {
+          if (!isPairAuthorized(pharmaAuths, input.provider, variety, region)) {
             return {
               ok: false,
               error: `${input.provider} 未获得「${variety}」在「${region}」的授权`,
@@ -1159,7 +1175,7 @@ export function TaskDataProvider({ children }: { children: ReactNode }) {
       const task = tasks.find((t) => t.id === id)
       if (!task) return { ok: false, error: "任务不存在" }
       if (task.taskStatus !== "待确认")
-        return { ok: false, error: "仅待服务商确认的任务可以撤销" }
+        return { ok: false, error: "仅待服务提供方确认的任务可以撤销" }
       const next: Task = {
         ...task,
         taskStatus: "已撤销",
@@ -1194,7 +1210,7 @@ export function TaskDataProvider({ children }: { children: ReactNode }) {
           operator: ROLE_ACTOR["服务提供商"],
           role: "服务提供商",
           action: "确认任务",
-          detail: "服务商确认后，任务计划、单价和价目表快照锁定",
+          detail: "服务提供方确认后，任务计划、单价和价目表快照锁定",
           beforeState: "待确认",
           afterState: "执行中",
         }),
@@ -1213,7 +1229,7 @@ export function TaskDataProvider({ children }: { children: ReactNode }) {
         return {
           ok: false,
           error:
-            "仅执行中且没有分配、执行、报告或结算数据的任务可撤回服务商确认",
+            "仅执行中且没有分配、执行、报告或结算数据的任务可撤回服务提供方确认",
         }
       }
       const next: Task = {
@@ -1224,8 +1240,8 @@ export function TaskDataProvider({ children }: { children: ReactNode }) {
           time: DEMO_NOW,
           operator: "李强",
           role: "企业管理员 · 销售部",
-          action: "撤回服务商确认",
-          detail: "无执行数据，撤回后回到待服务商确认",
+          action: "撤回服务提供方确认",
+          detail: "无执行数据，撤回后回到待服务提供方确认",
           beforeState: "执行中",
           afterState: "待确认",
         }),
@@ -1374,8 +1390,8 @@ export function TaskDataProvider({ children }: { children: ReactNode }) {
         return {
           ok: false,
           error: isFourLevelTask
-            ? `「${unauthorized.workGroup}」不是本服务商有效成员（可能已离职/冻结），无法承接；请先在「用户管理」恢复或建档`
-            : `「${unauthorized.workGroup}」未获得本任务品种·区域的服务商授权，请先在 品种授权 → 服务商授权 中授权`,
+            ? `「${unauthorized.workGroup}」不是本服务提供方有效成员（可能已离职/冻结），无法承接；请先在「用户管理」恢复或建档`
+            : `「${unauthorized.workGroup}」未获得本任务品种·区域的服务提供方授权，请先在 品种授权 → 服务提供方授权 中授权`,
         }
       }
       const notInPlan = rows.find(
@@ -1766,7 +1782,7 @@ export function TaskDataProvider({ children }: { children: ReactNode }) {
         return {
           ok: false,
           error:
-            "服务商只能针对药厂预设结算周期发起结算，当前月份不在任何预设周期内",
+            "服务提供方只能针对药厂预设结算周期发起结算，当前月份不在任何预设周期内",
         }
 
       // 展开勾选：任务量行（可部分数量）+ 已通过报告行（整份）
@@ -2342,7 +2358,7 @@ export function TaskDataProvider({ children }: { children: ReactNode }) {
           ? "预算计划"
           : "",
         auths.some((a) => a.varietyId === id) ? "业务授权" : "",
-        subAuths.some((a) => a.varietyId === id) ? "服务商品种授权" : "",
+        subAuths.some((a) => a.varietyId === id) ? "服务提供方品种授权" : "",
       ].filter(Boolean)
       if (usedBy.length)
         return {

@@ -112,7 +112,7 @@ type DemoEvent = Omit<McMessage, "id" | "recipientUserId" | "workspaceKey" | "un
 
 const DEMO_EVENTS: Record<string, DemoEvent> = {
   [ORG_PHARMA]: {
-    tab: "待办", type: "准入", title: "服务商准入材料待审核（演示事件）",
+    tab: "待办", type: "准入", title: "服务提供方准入材料待审核（演示事件）",
     desc: "智联科技提交推广类准入材料 14 项", status: "pending",
     deadline: "明日 18:00 截止", level: "before1", target: { page: "vendor-access" },
   },

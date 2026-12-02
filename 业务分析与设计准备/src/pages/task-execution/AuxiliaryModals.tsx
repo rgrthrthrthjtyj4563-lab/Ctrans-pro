@@ -343,7 +343,7 @@ export function AttachmentPreviewModal({
         rejecting ? (
           <>
             <span style={{ marginRight: "auto", fontSize: "var(--fs-12)", color: "#C73A3A" }}>
-              驳回原因必填，该报告将退回服务商补充
+              驳回原因必填，该报告将退回服务提供方补充
             </span>
             <Button
               variant="outline"
@@ -387,7 +387,7 @@ export function AttachmentPreviewModal({
             <input
               value={rejectReason}
               onChange={(e) => setRejectReason(e.target.value)}
-              placeholder="请填写驳回原因（必填），将退回服务商补充"
+              placeholder="请填写驳回原因（必填），将退回服务提供方补充"
               style={{ width: "100%", height: 32, padding: "0 10px", fontSize: "var(--fs-13)", border: "1px solid #F1C7C7", borderRadius: 6, outline: "none", background: "#fff" }}
             />
           </div>

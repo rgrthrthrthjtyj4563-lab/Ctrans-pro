@@ -62,7 +62,7 @@ export type PersonalAllocationRow = Pick<WorkloadAssign, "id" | "specialist" | "
 
 export const MAIN_STATUS_COLOR: Record<string, "warning" | "brand" | "danger" | "success" | "default"> =
   {
-    待服务商确认: "warning",
+    待服务提供方确认: "warning",
     执行中: "brand",
     待药厂处理: "danger",
     已结算: "success",

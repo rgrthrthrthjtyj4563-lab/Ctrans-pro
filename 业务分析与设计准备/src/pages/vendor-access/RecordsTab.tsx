@@ -1,3 +1,4 @@
+import { providerDisplayText } from "../../utils/providerTerminology"
 import { useMemo } from 'react';
 import { FileClock } from 'lucide-react';
 import { PageHeader } from '../../components/PageHeader';
@@ -69,7 +70,7 @@ export function RecordsTab({ addToast: _addToast }: Props) {
                       <td style={{ padding: '10px 14px', fontSize: 'var(--fs-13)', borderBottom: '1px solid #F3F4F6', whiteSpace: 'nowrap' }}>{h.action}</td>
                       <td style={{ padding: '10px 14px', fontSize: 'var(--fs-13)', borderBottom: '1px solid #F3F4F6', whiteSpace: 'nowrap' }}>
                         {h.operator}
-                        <span style={{ marginLeft: 6, fontSize: 'var(--fs-11)', color: '#98A2B3' }}>{h.role}</span>
+                        <span style={{ marginLeft: 6, fontSize: 'var(--fs-11)', color: '#98A2B3' }}>{providerDisplayText(h.role)}</span>
                       </td>
                       <td style={{ padding: '10px 14px', fontSize: 'var(--fs-12)', color: 'var(--color-text-2)', borderBottom: '1px solid #F3F4F6' }}>{h.comment || '—'}</td>
                     </tr>

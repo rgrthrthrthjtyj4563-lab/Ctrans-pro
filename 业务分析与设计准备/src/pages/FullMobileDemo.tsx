@@ -76,7 +76,7 @@ export function FullMobileDemo({ onExit }: { onExit: () => void }) {
             }}
             title="移动端原型改动后，在 执行提示词/ 目录执行 pnpm build:embed 即可更新本演示"
           >
-            药厂 · 服务商 · 服务专员三身份任务链 · 内容源 public/mobile-app（执行提示词 pnpm build:embed 更新）
+            药厂 · 服务提供方 · 服务专员三身份任务链 · 内容源 public/mobile-app（执行提示词 pnpm build:embed 更新）
           </span>
         </div>
         <div style={{ display: "flex", alignItems: "center", gap: 8, flexShrink: 0 }}>

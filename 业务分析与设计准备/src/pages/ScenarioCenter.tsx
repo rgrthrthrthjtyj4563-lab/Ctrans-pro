@@ -417,7 +417,7 @@ const componentGroups: { label: string; items: ComponentDef[] }[] = [
       { icon: User, name: '人员选择', desc: '系统用户', type: 'user', defaultSpan: 1, placeholder: '选择人员' },
       { icon: Building2, name: '部门选择', desc: '组织架构', type: 'department', defaultSpan: 1, placeholder: '选择部门' },
       { icon: Briefcase, name: '企业选择', desc: '企业主体', type: 'company', defaultSpan: 1, placeholder: '选择企业' },
-      { icon: Truck, name: '服务商选择', desc: '供应商数据', type: 'vendor', defaultSpan: 1, placeholder: '选择服务商' },
+      { icon: Truck, name: '服务提供方选择', desc: '供应商数据', type: 'vendor', defaultSpan: 1, placeholder: '选择服务提供方' },
       { icon: Pill, name: '品种选择', desc: '产品品种', type: 'product', defaultSpan: 1, placeholder: '选择品种' },
       { icon: UserCheck, name: '医药代表', desc: '代表备案', type: 'rep', defaultSpan: 1, placeholder: '选择代表' },
       { icon: Hospital, name: '医院选择', desc: '医院数据', type: 'hospital', defaultSpan: 1, placeholder: '选择医院' },

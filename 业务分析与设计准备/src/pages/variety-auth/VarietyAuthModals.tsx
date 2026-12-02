@@ -9,16 +9,16 @@ import { useState, type CSSProperties, type ReactNode } from 'react';
 import { Button } from '../../components/Button';
 import { Modal } from '../../components/Modal';
 import { MultiSelect, type MultiSelectOption } from '../../components/MultiSelect';
-import { StatusTag } from '../../components/StatusTag';
 import { REGION_SCOPE_OPTIONS } from '../../data/permissions';
 import {
-  businessAuthRuntimeStatus,
-  businessAuthStatusLabel,
   normalizeRegionName,
   type BusinessAuthorization as BusinessAuthRecord,
 } from '../../data/cooperationModel';
 import { useProductNames } from '../../hooks/useProductNames';
 import { inputStyle } from '../permUi';
+import { VarietyPicker } from './VarietyPicker';
+import { selectionFrom, selectionToForm, type VarietyPickerOption } from './varietyPickerModel';
+import { varietyHoverOfName } from '../../domain/varietyLine';
 
 export interface VarietyAuthDetail {
   providerName: string;
@@ -28,9 +28,11 @@ export interface VarietyAuthDetail {
   regions: string[];
 }
 
-/** 新建 / 编辑表单值：授权品种 + 授权区域 */
+/** 新建 / 编辑表单值：授权品种（记到规格）+ 授权区域 */
 export interface VarietyAuthFormValue {
   items: string[];
+  /** 每个品种勾选的品规档案 ID（品种键 → 品规 ID）；缺省 = 整品种 */
+  itemSpecs: Record<string, string[]>;
   lineRegions: string[];
 }
 
@@ -84,10 +86,13 @@ export function VarietyAuthFormModal({
   mode: 'create' | 'edit';
   providerName: string;
   pharmaName: string;
-  /** 品种候选：显示名走统一口径，value 为既有名称登记键；不可单独登记的品种带 disabled + note */
-  varietyOptions: MultiSelectOption[];
+  /**
+   * 品种候选：一行 = 一个品种的一个规格（通用名 规格 / 批准文号），value 为既有名称登记键；
+   * 不可单独登记的品种带 disabled + note
+   */
+  varietyOptions: VarietyPickerOption[];
   /** 编辑对象里已登记、但候选未覆盖的历史名称（补进候选，保证已选项可见、可移除） */
-  extraVarietyOptions?: MultiSelectOption[];
+  extraVarietyOptions?: VarietyPickerOption[];
   /** edit 模式的初始值（区域已对齐标准选项，见 alignRegionValues） */
   initial?: VarietyAuthFormValue;
   /** 标准区域选项之外、该记录已选的区域（如历史数据里的「山东省」），仅 edit 时追加进候选 */
@@ -96,17 +101,19 @@ export function VarietyAuthFormModal({
   /** 返回 ok=false 时在弹窗内展示 error */
   onSubmit: (value: VarietyAuthFormValue) => { ok: boolean; error?: string };
 }) {
-  const [items, setItems] = useState<string[]>(initial?.items ?? []);
+  const allVarietyOptions = [...varietyOptions, ...(extraVarietyOptions ?? [])];
+  /** 勾选的行（品种 × 规格）；记录里没记品规的历史记录，该品种的全部行都算勾选 */
+  const [selectedIds, setSelectedIds] = useState<string[]>(() => selectionFrom(initial?.items ?? [], initial?.itemSpecs, allVarietyOptions));
   const [lineRegions, setLineRegions] = useState<string[]>(initial?.lineRegions ?? []);
   const [error, setError] = useState('');
   const isEdit = mode === 'edit';
   const regionOptions = [...STANDARD_REGION_OPTIONS, ...(extraRegionOptions ?? [])];
-  const allVarietyOptions = [...varietyOptions, ...(extraVarietyOptions ?? [])];
 
   function submit() {
+    const { items, itemSpecs } = selectionToForm(selectedIds, allVarietyOptions);
     if (items.length === 0) return setError('请至少选择一个授权品种');
     if (lineRegions.length === 0) return setError('请至少选择一个授权区域');
-    const result = onSubmit({ items, lineRegions });
+    const result = onSubmit({ items, itemSpecs, lineRegions });
     if (!result.ok) setError(result.error || (isEdit ? '保存失败' : '授权失败'));
   }
 
@@ -127,7 +134,7 @@ export function VarietyAuthFormModal({
         {error && <div role="alert" style={{ color: '#C73A3A', fontSize: 'var(--fs-13)' }}>{error}</div>}
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
           <div>
-            <div style={labelStyle}>授权服务商</div>
+            <div style={labelStyle}>授权服务提供方</div>
             <div style={readOnlyStyle}>{providerName}</div>
           </div>
           <div>
@@ -135,14 +142,12 @@ export function VarietyAuthFormModal({
             <div style={readOnlyStyle}>{pharmaName}</div>
           </div>
         </div>
-        <SelectField label="授权品种" required hint={items.length > 0 ? `已选 ${items.length} 个` : '可多选'}>
-          <MultiSelect
+        <SelectField label="授权品种" required hint={selectedIds.length > 0 ? `已选 ${selectedIds.length} 项` : '可多选'}>
+          <VarietyPicker
             label="授权品种"
             options={allVarietyOptions}
-            value={items}
-            onChange={(next) => { setItems(next); setError(''); }}
-            placeholder="请选择品种"
-            maxChips={6}
+            value={selectedIds}
+            onChange={(next) => { setSelectedIds(next); setError(''); }}
           />
         </SelectField>
         <SelectField label="授权区域" required hint={lineRegions.length > 0 ? `已选 ${lineRegions.length} 个` : '可多选'}>
@@ -162,24 +167,14 @@ export function VarietyAuthFormModal({
 
 export function VarietyAuthDetailModal({ detail, onClose }: { detail: VarietyAuthDetail; onClose: () => void }) {
   const names = useProductNames();
-  const runtime = businessAuthRuntimeStatus(detail.auth);
-  const revokedAt = runtime === 'revoked' ? detail.auth.revokedAt : undefined;
-  /** 授权品种：统一显示名；档案里有对应品种时附上可核对的规格与批准文号 */
+  /** 授权品种：「通用名 规格（批准文号）」；品规按勾选的列，没记品规的历史记录（整品种授权）列全部规格 */
   const varietyText = detail.auth.items
-    .map((item) => {
-      const hit = names.resolve(item);
-      const proof = hit.status === 'unique'
-        ? hit.product.specs.map((s) => [(s.spec ?? '').trim(), s.approvalNo ? `（${s.approvalNo}）` : ''].join('')).filter(Boolean).join('、')
-        : '';
-      return proof ? `${names.of(item)}　规格：${proof}` : names.of(item);
-    })
+    .map((item) => varietyHoverOfName(item, names.catalog, detail.auth.itemSpecs?.[item]))
     .join('；');
   const rows: Array<{ label: string; value: ReactNode; full?: boolean }> = [
-    { label: '授权服务商', value: detail.providerName },
+    { label: '授权服务提供方', value: detail.providerName },
     { label: '药品上市许可持有人', value: detail.pharmaName },
-    { label: '授权状态', value: <StatusTag status={businessAuthStatusLabel(runtime)} size="sm" /> },
     { label: '授权时间', value: <span className="font-mono-nums">{detail.auth.grantedAt}</span> },
-    ...(revokedAt ? [{ label: '撤销时间', value: <span className="font-mono-nums">{revokedAt}</span> }] : []),
     { label: '授权品种', value: varietyText, full: true },
     { label: '授权区域', value: detail.regions.length > 0 ? detail.regions.join('、') : '不限', full: true },
   ];

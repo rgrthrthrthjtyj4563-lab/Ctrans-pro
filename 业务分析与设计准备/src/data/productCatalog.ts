@@ -41,6 +41,13 @@ export const DEMO_SPEC_OVERLAY: Variety[] = [
     applicableDept: '心血管内科', dosageForm: '片剂', spec: '10mg', package: '7片/盒', unit: '盒',
     holder: DEMO_HOLDER, manufacturer: '百益制药', validUntil: '2029-06-30', activePriceBookId: '',
   },
+  {
+    // 阿托伐他汀钙片（立普妥）20mg 的另一种包装：与 V-001 同规格、同批准文号，只是 28片/盒。
+    // 授权下拉按「品种 × 规格 × 文号」分行，这条与 V-001 合并为同一行（归属登记见 CONFIRMED_SPEC_GROUPS）
+    id: 'DEMO-V-104', genericName: '阿托伐他汀钙片', tradeName: '立普妥', approvalNo: '国药准字H20051408',
+    applicableDept: '心血管内科', dosageForm: '片剂', spec: '20mg', package: '7片/板×4板/盒', unit: '盒',
+    holder: DEMO_HOLDER, manufacturer: '百益制药', validUntil: '2028-12-31', activePriceBookId: '',
+  },
 ]
 
 /** 已确认归属同一品种的品规清单（显式登记，不靠名称推断） */
@@ -59,8 +66,8 @@ export const CONFIRMED_SPEC_GROUPS: ConfirmedSpecGroup[] = [
   {
     productId: 'PD-ATORVA-LIPITOR',
     brand: '立普妥',
-    specIds: ['V-001', 'DEMO-V-103'],
-    basis: 'V-001（20mg，国药准字H20051408）与药监局联查记录 NMPA-ATV-20 批准文号一致；NMPA-ATV-10（10mg）与之同通用名、同商品名',
+    specIds: ['V-001', 'DEMO-V-103', 'DEMO-V-104'],
+    basis: 'V-001（20mg，国药准字H20051408）与药监局联查记录 NMPA-ATV-20 批准文号一致；NMPA-ATV-10（10mg）与之同通用名、同商品名；DEMO-V-104 与 V-001 同规格、同批准文号，仅包装不同（28片/盒）',
   },
 ]
 

@@ -23,6 +23,7 @@
  * 数据库完成（见 tenantRegistry.ts 头注）。页面可见性由角色页面权限收敛：
  * 仅贝医系统管理员可见可访问；本页操作走操作日志（标准原因码）。
  */
+import { providerDisplayText } from "../utils/providerTerminology"
 import {
   useCallback,
   useEffect,
@@ -321,7 +322,7 @@ export function TenantManagement({ addToast }: { addToast: (msg: { type: "succes
     <div style={{ display: "flex", flexDirection: "column", height: "100%" }}>
       <PageHeader
         title="租户管理"
-        description="软件服务方开户闭环：直接创建药厂/服务商租户（一次完成开户并生成全局唯一主企业码，创建即正常生效、首位管理员可直接登录），支持套餐换绑、有效期调整与暂停/恢复生命周期管理。"
+        description="软件服务方开户闭环：直接创建药厂/服务提供方租户（一次完成开户并生成全局唯一主企业码，创建即正常生效、首位管理员可直接登录），支持套餐换绑、有效期调整与暂停/恢复生命周期管理。"
         actions={
           <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
             <button
@@ -368,7 +369,7 @@ export function TenantManagement({ addToast }: { addToast: (msg: { type: "succes
           <select data-active={fType ? "true" : "false"} value={fType} onChange={(e) => { setFType(e.target.value); setPage(1) }} aria-label="筛选租户类型">
             <option value="">全部类型</option>
             <option value="pharma">药厂</option>
-            <option value="provider">服务提供商</option>
+            <option value="provider">服务提供方</option>
           </select>
           <select data-active={fStatus ? "true" : "false"} value={fStatus} onChange={(e) => { setFStatus(e.target.value); setPage(1) }} aria-label="筛选租户状态">
             <option value="">全部状态</option>
@@ -393,8 +394,8 @@ export function TenantManagement({ addToast }: { addToast: (msg: { type: "succes
               <EmptyState
                 icon={Building2}
                 title="尚无租户"
-                description="点击右上角「新建租户」直接创建第一个药厂或服务提供商。"
-                hint="药厂与服务商共用同一套开户与企业码生成机制。"
+                description="点击右上角「新建租户」直接创建第一个药厂或服务提供方。"
+                hint="药厂与服务提供方共用同一套开户与企业码生成机制。"
               />
             ) : (
               <EmptyState
@@ -645,7 +646,7 @@ function TenantWizard({
     name: form.adminName.trim(),
     phone: form.adminPhone.trim(),
     account: form.adminAccount.trim() || defaultRuntimeAccount(form.adminPhone.trim()),
-    roleLabel: form.type === "pharma" ? "企业管理员" : "服务商管理员",
+    roleLabel: form.type === "pharma" ? "企业管理员" : "服务提供方管理员",
   });
 
   const submit = async () => {
@@ -730,8 +731,8 @@ function TenantWizard({
       {step === 0 && (
         <div role="radiogroup" aria-label="选择租户类型" style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: 12 }}>
           {([
-            { key: "pharma" as const, title: "药厂", desc: "药品上市许可持有人/生产企业；开通后可进行服务商准入审核、品种授权与人员备案", icon: <Factory size={22} /> },
-            { key: "provider" as const, title: "服务提供商", desc: "推广服务企业；开通后可管理多级部门与服务专员，需向药厂发起准入申请建立合作", icon: <Building2 size={22} /> },
+            { key: "pharma" as const, title: "药厂", desc: "药品上市许可持有人/生产企业；开通后可进行服务提供方准入审核、品种授权与人员备案", icon: <Factory size={22} /> },
+            { key: "provider" as const, title: "服务提供方", desc: "推广服务企业；开通后可管理多级部门与服务专员，需向药厂发起准入申请建立合作", icon: <Building2 size={22} /> },
           ]).map((opt) => {
             const selected = form.type === opt.key;
             return (
@@ -756,7 +757,7 @@ function TenantWizard({
             );
           })}
           <p style={{ gridColumn: "1 / -1", margin: 0, fontSize: "var(--fs-12)", color: "#9CA3AF", lineHeight: 1.7 }}>
-            药厂与服务商共用同一套开户与企业码生成机制，类型仅影响扩展资质字段、默认管理员角色与后续业务权限；企业码本身不含类型等业务含义。
+            药厂与服务提供方共用同一套开户与企业码生成机制，类型仅影响扩展资质字段、默认管理员角色与后续业务权限；企业码本身不含类型等业务含义。
           </p>
         </div>
       )}
@@ -927,7 +928,7 @@ function TenantWizard({
               />
             </Field>
             <Field id="wf-adminRole" label="管理员角色" hint="由租户类型自动确定，不可修改">
-              <input id="wf-adminRole" className="tm-field" style={{ ...fieldInput, background: "#F9FAFB" }} value={form.type === "pharma" ? "企业管理员" : "服务商管理员"} readOnly />
+              <input id="wf-adminRole" className="tm-field" style={{ ...fieldInput, background: "#F9FAFB" }} value={form.type === "pharma" ? "企业管理员" : "服务提供方管理员"} readOnly />
             </Field>
           </div>
           <dl className="tm-confirm-grid">
@@ -1788,7 +1789,7 @@ function TenantDetailDrawer({
                 <dt>姓名</dt><dd>{tenant.initialAdmin.name}</dd>
                 <dt>手机号</dt><dd className="font-mono-nums">{maskPhone(tenant.initialAdmin.phone)}</dd>
                 <dt>登录账号</dt><dd className="font-mono-nums">{registry.users.find((u) => u.id === tenant.initialAdmin.userId)?.account ?? "—"}</dd>
-                <dt>管理员角色</dt><dd>{tenant.initialAdmin.roleLabel}</dd>
+                <dt>管理员角色</dt><dd>{providerDisplayText(tenant.initialAdmin.roleLabel)}</dd>
               </dl>
             </section>
           )}

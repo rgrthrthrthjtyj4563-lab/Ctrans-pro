@@ -1,11 +1,13 @@
 /**
- * 登录三步流 · 第三步（仅服务商业务身份）：选择本次服务药厂。
+ * 选药厂浮层 / 门页（仅服务商业务身份）：选择本次服务药厂。
  * 所属企业不随选择变化；选择的是「当前业务数据范围」（一次会话只操作一家
  * 药厂数据），不创建新账号、不重新认证。
- * - first  登录后的全屏选择页（Root 渲染）
- * - switch 工作台内免重新认证切换（AppShell 以浮层渲染）
+ * - switch 工作台内免重新认证切换（AppShell 以浮层渲染；登录解耦 2026-12-01 后的唯一在用模式：
+ *   右上角「选择 / 切换服务药厂」入口，未选过时也可打开）
+ * - first  登录后的全屏选择页（登录解耦后 Root 不再渲染；组件保留可回滚）
  * 进入判定（权限模拟统一口径）：员工被授予 ∧ 合作关系生效 ∧ 药厂业务授权有效；
  * 备案类警告（warningKind）只警告不阻断——可进入但提示「暂不可开展学术拜访」。
+ * 「已停止合作」的药厂允许进入（停止发新任务，已发任务继续流转）。
  * 直达规则：仅当名下记录总数 = 1 且可进入时单药厂直达；记录 > 1 一律展示
  * 完整门页（可进入 + 警告 + 禁用并列），不可用原因始终可见。
  */
@@ -17,6 +19,7 @@ import "./loginShell.css";
 import { Modal } from "../components/Modal";
 import { enterablePharma, type ServingPharma, type TenantPrincipal } from "./authTypes";
 import { ActivationCelebration } from "./ActivationCelebration";
+import { pharmaStateMeta, type PharmaEmptyState } from "../components/pharmaSelectModel";
 import "./authGates.css";
 
 export type PharmaGateMode = "first" | "switch";
@@ -27,60 +30,14 @@ interface PharmaGateProps {
   mode: PharmaGateMode;
   /** 首登激活一次性欢迎弹框（会话携带 activationNotice 时传入；5 秒自动消失、无按钮） */
   activationNotice?: string;
+  /** 0 家可进入时的结构化原因（无合作药厂 / 未分配范围 / 全部不可进入清单）；缺省用通用文案 */
+  emptyState?: PharmaEmptyState;
   /** 返回是否成功；成功后调用方换发会话（本组件整树随之卸载） */
   onEnter: (pharmaId: string) => Promise<boolean>;
   /** first 模式：回登录页 */
   onChangeAccount?: () => void;
   /** switch 模式：关闭浮层 */
   onClose?: () => void;
-}
-
-/** 卡片状态 → 标签与用户提示（三态极简口径；blockedKind 优先于状态与 warningKind） */
-function pharmaStateMeta(p: ServingPharma): {
-  tag: string;
-  tone: "ok" | "warn" | "muted" | "block";
-  tip: string;
-} {
-  if (p.blockedKind === "cooperation_paused") {
-    return { tag: "合作暂停", tone: "block", tip: "合作关系已暂停，暂不可进入。恢复合作由药厂控制，请联系企业管理员。" };
-  }
-  if (p.blockedKind === "cooperation_terminated") {
-    return { tag: "合作终止", tone: "block", tip: "本服务商与该药厂不存在合作关系，无法进入其业务空间。" };
-  }
-  if (p.blockedKind === "no_valid_variety") {
-    return { tag: "业务授权撤销", tone: "block", tip: "药厂已收回本服务商在该药厂的品种授权，暂无可操作业务。请联系药厂或服务商管理员。" };
-  }
-  if (p.blockedKind === "no_scope") {
-    return { tag: "未分配范围", tone: "block", tip: "尚未分配该药厂的服务范围，请联系服务商管理员在「角色与数据范围」中配置。" };
-  }
-  if (p.status === "paused") {
-    return {
-      tag: "已暂停 · 仅收尾",
-      tone: "warn",
-      tip: p.pausedReason
-        ? `合作已暂停（${p.pausedReason}），可进入完成在途任务收尾与查阅历史数据，不可开展新业务。`
-        : "合作已暂停，可进入完成在途任务收尾与查阅历史数据，不可开展新业务。",
-    };
-  }
-  if (p.status === "terminated") {
-    return {
-      tag: "已终止 · 只读归档",
-      tone: "muted",
-      tip: p.pausedReason
-        ? `合作已终止（${p.pausedReason}），可进入查阅与导出历史数据，不可进行业务操作。`
-        : "合作已终止，可进入查阅与导出历史数据，不可进行业务操作。",
-    };
-  }
-  if (p.warningKind === "filing_pending") {
-    return { tag: "备案待审核", tone: "warn", tip: "备案正在审核中，可查看通知和补充材料，暂不可开展学术拜访。" };
-  }
-  if (p.warningKind === "filing_rejected") {
-    return { tag: "备案需补正", tone: "warn", tip: "备案材料需要补正，请查看审核意见并重新提交；暂不可开展学术拜访。" };
-  }
-  if (p.warningKind === "filing_expired" || p.warningKind === "filing_suspended") {
-    return { tag: "备案已失效", tone: "warn", tip: "当前备案已失效，重新生效前不可开展学术拜访。" };
-  }
-  return { tag: "服务中", tone: "ok", tip: "" };
 }
 
 /** 三步口径步数条：企业验证 → 短信验证 → 选择服务药厂（多角色自动合并，不再选角色） */
@@ -108,6 +65,7 @@ export function PharmaGate({
   pharmas,
   mode,
   activationNotice,
+  emptyState,
   onEnter,
   onChangeAccount,
   onClose,
@@ -119,6 +77,9 @@ export function PharmaGate({
   const isSingleDirect = pharmas.length === 1 && enterable.length === 1;
   // first 模式单药厂直达：不渲染确认按钮页，挂载即自动进入（失败回退为手动按钮）
   const autoEnter = mode === "first" && isSingleDirect;
+  // 会话尚未选过服务药厂 → 浮层是「选择」而非「切换」（文案随之区分）
+  const hasSelection = Boolean(principal.currentPharmaTenantId);
+  const actionWord = hasSelection ? "切换" : "选择";
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [busy, setBusy] = useState(autoEnter);
@@ -186,31 +147,33 @@ export function PharmaGate({
           </div>
         ) : (
           <div className="pharma-gate-switchhead">
-            <span className="auth-gate-brand-sub">免重新认证 · 切换后业务数据按所选药厂重置</span>
+            <span className="auth-gate-brand-sub">免重新认证 · {actionWord}后业务数据按所选药厂刷新</span>
             {onClose && (
-              <button type="button" className="pharma-gate-close" onClick={onClose} aria-label="关闭切换服务药厂">
+              <button type="button" className="pharma-gate-close" onClick={onClose} aria-label={`关闭${actionWord}服务药厂`}>
                 <X size={16} aria-hidden />
               </button>
             )}
           </div>
         )}
 
-        <section className="auth-gate-card" aria-label="选择服务药厂">
+        <section className="auth-gate-card" aria-label={`${actionWord}服务药厂`}>
           <div className="auth-gate-step">
             <div className="pharma-gate-header">
               <div className="pharma-gate-header-main">
                 <h1 className="auth-gate-title">
-                  {mode === "switch" ? "切换服务药厂" : "选择服务药厂"}
+                  {mode === "first" || !hasSelection ? "选择服务药厂" : "切换服务药厂"}
                 </h1>
                 <p className="auth-gate-subtitle">
                   {enterable.length === 0
-                    ? "名下存在服务药厂记录，但当前全部不可进入。"
+                    ? emptyState?.description ?? "名下存在服务药厂记录，但当前全部不可进入。"
                     : isSingleDirect
                       ? autoEnter
                         ? "你当前只有一个有效服务药厂，正在自动进入。"
                         : "你当前只有一个有效服务药厂，确认后即可进入。"
                       : mode === "switch"
-                        ? "切换立即生效，无需重新验证手机号；业务数据按所选药厂隔离。"
+                        ? hasSelection
+                          ? "切换立即生效，无需重新验证手机号；业务数据按所选药厂隔离，当前所在页面保持不变。"
+                          : "选择立即生效，无需重新验证手机号；业务数据按所选药厂隔离，当前所在页面保持不变。"
                         : "你同时参与多家药厂的服务工作，请选择本次要进入的业务空间。"}
                 </p>
               </div>
@@ -227,26 +190,38 @@ export function PharmaGate({
 
             {enterable.length === 0 ? (
               <>
-                {/* 空态：全部不可用仍完成认证进门页，不可用原因清单可见 */}
+                {/* 空态：按根因说明（无合作药厂 / 未分配范围 / 全部不可进入清单），不做模糊提示 */}
                 <div className="pharma-gate-empty">
                   <div className="pharma-gate-empty-icon" aria-hidden>
                     <Ban size={20} />
                   </div>
-                  <div className="pharma-gate-empty-title">当前没有可进入的服务药厂</div>
-                  <p className="pharma-gate-empty-sub">
-                    可查看通知和补充材料；恢复授权前暂时无法进入任何药厂业务空间。如有疑问请联系企业管理员。
-                  </p>
-                  <div className="pharma-gate-empty-list" aria-label="不可用药厂清单">
-                    {blocked.map((p) => {
-                      const meta = pharmaStateMeta(p);
-                      return (
-                        <div key={p.id} className="pharma-gate-empty-row">
-                          <span className="pharma-gate-empty-name">{p.name}</span>
-                          <span className={tagClass(meta.tone)}>{meta.tag}</span>
-                        </div>
-                      );
-                    })}
+                  <div className="pharma-gate-empty-title">
+                    {emptyState?.title ?? "当前没有可进入的服务药厂"}
                   </div>
+                  <p className="pharma-gate-empty-sub">
+                    {emptyState?.description ??
+                      "可查看通知和补充材料；恢复授权前暂时无法进入任何药厂业务空间。如有疑问请联系企业管理员。"}
+                  </p>
+                  {(emptyState?.items ?? blocked).length > 0 && (
+                    <div className="pharma-gate-empty-list" aria-label="不可用药厂清单">
+                      {emptyState?.items
+                        ? emptyState.items.map((item) => (
+                            <div key={item.id} className="pharma-gate-empty-row">
+                              <span className="pharma-gate-empty-name">{item.name}</span>
+                              <span className="auth-gate-tag auth-gate-tag--block">{item.reason}</span>
+                            </div>
+                          ))
+                        : blocked.map((p) => {
+                            const meta = pharmaStateMeta(p);
+                            return (
+                              <div key={p.id} className="pharma-gate-empty-row">
+                                <span className="pharma-gate-empty-name">{p.name}</span>
+                                <span className={tagClass(meta.tone)}>{meta.tag}</span>
+                              </div>
+                            );
+                          })}
+                    </div>
+                  )}
                 </div>
                 <div className="auth-gate-actions">
                   {mode === "first" && onChangeAccount && (
@@ -264,10 +239,11 @@ export function PharmaGate({
             ) : isSingleDirect ? (
               <>
                 <div className="pharma-gate-solo">
-                  <p className="pharma-gate-solo-label">当前服务药厂</p>
+                  <p className="pharma-gate-solo-label">{hasSelection ? "当前服务药厂" : "唯一可进入的服务药厂"}</p>
                   <div className="pharma-gate-solo-value">
                     {enterable[0].name}
-                    <span className="auth-gate-tag auth-gate-tag--ok">服务中</span>
+                    {/* 状态如实回显：已停止合作的药厂不再是「服务中」，但同样允许进入 */}
+                    <span className={tagClass(pharmaStateMeta(enterable[0]).tone)}>{pharmaStateMeta(enterable[0]).tag}</span>
                   </div>
                 </div>
                 <div className="auth-gate-actions">

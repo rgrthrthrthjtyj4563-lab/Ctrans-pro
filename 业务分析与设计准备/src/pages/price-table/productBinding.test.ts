@@ -10,6 +10,7 @@ import {
   priceListForProduct,
   priceListForSpec,
   specNoteOf,
+  specRowsOf,
   toPriceProducts,
 } from './productBinding';
 
@@ -19,6 +20,25 @@ const byId = (id: string) => products.find((p) => p.id === id)!;
 const resolveName = (name: string) => stableIdOfName(name, catalog);
 
 type List = { id: string; name: string; scope: 'general' | 'products'; products?: string[]; legacyProducts?: string[] };
+
+describe('品种文字：通用名 规格（与品种授权同一口径，不显示商品名 / 包装）', () => {
+  it('标签是「通用名 规格」，悬浮文字带批准文号', () => {
+    expect(byId('PD-ATORVA-LIPITOR').displayName).toBe('阿托伐他汀钙片 20mg、10mg');
+    expect(byId('PD-ATORVA-LIPITOR').hoverName).toBe('阿托伐他汀钙片 20mg、10mg（国药准字H20051408、国药准字H20103482）');
+    expect(byId('V-002').displayName).toBe('二甲双胍缓释片 500mg');
+    expect(byId('V-021').displayName).toBe('希刻劳 250mg');
+  });
+
+  it('选品行按 品种 × 规格 × 文号 分行：20mg 两种包装合成一行，10mg 另一行；包装不显示但可搜索', () => {
+    const rows = specRowsOf(byId('PD-ATORVA-LIPITOR'));
+    expect(rows.map((r) => [r.label, r.approvalNo])).toEqual([
+      ['阿托伐他汀钙片 20mg', '国药准字H20051408'],
+      ['阿托伐他汀钙片 10mg', '国药准字H20103482'],
+    ]);
+    expect(rows[0]!.searchText).toContain('7片/板×4板/盒');
+    expect(specRowsOf(byId('V-021')).map((r) => r.label)).toEqual(['希刻劳 250mg']);
+  });
+});
 
 describe('价目表按品种稳定 ID 绑定（不分规格）', () => {
   it('预置价目表直接绑定档案 ID', () => {
@@ -43,15 +63,16 @@ describe('价目表按品种稳定 ID 绑定（不分规格）', () => {
     expect(priceListForSpec('DEMO-V-102', catalog, lists)).toMatchObject({ id: 'pl_drops' });
   });
 
-  it('立普妥 10mg / 20mg 是同一品种：只占一个绑定，两个规格查到同一张表', () => {
+  it('立普妥 10mg / 20mg（20mg 两种包装）是同一品种：只占一个绑定，各规格查到同一张表', () => {
     const lists: List[] = [
       { id: 'pl_general', name: '通用价目表', scope: 'general', products: [] },
       { id: 'pl_lipitor', name: '阿托伐他汀钙片（立普妥）价目表', scope: 'products', products: ['PD-ATORVA-LIPITOR'] },
     ];
-    expect(byId('PD-ATORVA-LIPITOR').specs.map((s) => s.spec).sort()).toEqual(['10mg', '20mg']);
-    expect(specNoteOf(byId('PD-ATORVA-LIPITOR'))).toBe('20mg · 7片/板×2板/盒（国药准字H20051408）、10mg · 7片/盒（国药准字H20103482）');
+    expect(byId('PD-ATORVA-LIPITOR').specs.map((s) => s.spec).sort()).toEqual(['10mg', '20mg', '20mg']);
+    expect(specNoteOf(byId('PD-ATORVA-LIPITOR'))).toBe('20mg（国药准字H20051408）、10mg（国药准字H20103482）');
     expect(priceListForSpec('V-001', catalog, lists)).toMatchObject({ id: 'pl_lipitor', via: 'dedicated' });
     expect(priceListForSpec('DEMO-V-103', catalog, lists)).toMatchObject({ id: 'pl_lipitor', via: 'dedicated' });
+    expect(priceListForSpec('DEMO-V-104', catalog, lists)).toMatchObject({ id: 'pl_lipitor', via: 'dedicated' });
     expect([...occupiedProductIds(lists).keys()]).toEqual(['PD-ATORVA-LIPITOR']);
   });
 

@@ -40,11 +40,10 @@ import {
 } from "lucide-react"
 import { BrandMark } from "../components/Brand"
 import { Modal } from "../components/Modal"
+import { DemoAccountList } from "../components/DemoAccountList"
 import { authGateway } from "./mockGateway"
 import { ForgotPasswordModal } from "./ForgotPasswordModal"
 import {
-  DEMO_ACCOUNT_GROUPS,
-  DEMO_ACCOUNT_HINTS,
   DEMO_PASSWORD,
   QR_IDENTITIES,
   type DemoAccountHint,
@@ -349,8 +348,6 @@ export function LoginPage({
   const [hintsOpen, setHintsOpen] = useState(false)
   /** 找回密码弹框（密码登录子方式的「忘记密码？」入口，2026-09-18 第一期缺口批次） */
   const [forgotOpen, setForgotOpen] = useState(false)
-  /** 已展开完整场景说明的账号（ⓘ 切换；折叠态单行截断） */
-  const [expandedHints, setExpandedHints] = useState<ReadonlySet<string>>(new Set())
 
   const methodTabRefs = useRef<Array<HTMLButtonElement | null>>([])
 
@@ -897,7 +894,7 @@ export function LoginPage({
                 className="lg-anim-2"
                 style={{ margin: "0 0 26px", fontSize: "var(--fs-15)", color: "rgba(26,43,66,0.52)", lineHeight: 1.75, fontWeight: 400 }}
               >
-                连接药企、服务商与专业人员，
+                连接药企、服务提供方与专业人员，
                 <br />
                 让任务、执行、结果与数据更紧密高效协同。
               </p>
@@ -1872,9 +1869,6 @@ export function LoginPage({
                 <button type="button" className="lg-demo-entry" onClick={() => setHintsOpen(true)}>
                   <Info size={14} aria-hidden />
                   <span>演示账号速查</span>
-                  <span className="lg-demo-entry-count">
-                    {DEMO_ACCOUNT_HINTS.length} 个角色 · 全流程测试
-                  </span>
                 </button>
               </div>
             </div>
@@ -1888,119 +1882,9 @@ export function LoginPage({
         </main>
       </div>
 
-      {/* 演示账号速查弹框：点击账号回填企业编码+手机号并关闭；点 ⓘ 展开完整场景说明 */}
       {hintsOpen && (
-        <Modal open title="演示账号速查" onClose={() => setHintsOpen(false)} width={560}>
-          <div
-            style={{
-              padding: "10px 14px",
-              fontSize: "var(--fs-12)",
-              color: "rgba(26,43,66,0.55)",
-              lineHeight: 1.6,
-              background: "rgba(25,197,154,0.05)",
-              border: "1px solid rgba(25,197,154,0.16)",
-              borderRadius: 10,
-              marginBottom: 12,
-            }}
-          >
-            点击账号自动填入企业编码与手机号，验证码统一{" "}
-            <b className="font-mono-nums" style={{ color: "#0D9B7A" }}>123456</b>
-            <span style={{ color: "rgba(26,43,66,0.38)" }}>；点 ⓘ 展开该账号的演示场景说明</span>
-          </div>
-          {/* 分组 + 账号行：点击主区回填企业编码（自动解析）+ 手机号，停留短信段待发送 */}
-          <div
-            style={{
-              maxHeight: "min(54vh, 460px)",
-              overflowY: "auto",
-              border: "1px solid rgba(200,215,235,0.55)",
-              borderRadius: 12,
-            }}
-          >
-            {DEMO_ACCOUNT_GROUPS.map((g) => {
-              const items = DEMO_ACCOUNT_HINTS.filter((h) => h.group === g.key)
-              if (items.length === 0) return null
-              return (
-                <div key={g.key}>
-                  <div className="lg-demo-group">
-                    <span className="lg-demo-group-label">{g.label}</span>
-                    <span className="font-mono-nums lg-demo-group-hint">{g.hint}</span>
-                  </div>
-                  {items.map((h) => {
-                    const expanded = expandedHints.has(h.userId)
-                    return (
-                      <div key={h.userId} className="lg-demo-row">
-                        <button
-                          type="button"
-                          className="lg-demo-main"
-                          onClick={() => void applyDemoHint(h)}
-                        >
-                          <div style={{ textAlign: "left", minWidth: 0, flex: 1 }}>
-                            <div
-                              style={{
-                                display: "flex",
-                                alignItems: "center",
-                                gap: 5,
-                                flexWrap: "wrap",
-                              }}
-                            >
-                              <span style={{ fontSize: "var(--fs-12)", color: "#2C4060", fontWeight: 600 }}>
-                                {h.name} · {h.roleName}
-                              </span>
-                              {h.tags.map((t) => (
-                                <span key={t} className="lg-demo-tag">
-                                  {t}
-                                </span>
-                              ))}
-                            </div>
-                            <div
-                              style={{
-                                fontSize: "var(--fs-12)",
-                                color: "rgba(26,43,66,0.42)",
-                                marginTop: 3,
-                                lineHeight: 1.55,
-                                ...(expanded
-                                  ? { whiteSpace: "normal" }
-                                  : {
-                                      overflow: "hidden",
-                                      textOverflow: "ellipsis",
-                                      whiteSpace: "nowrap",
-                                    }),
-                              }}
-                            >
-                              {h.scene}
-                            </div>
-                            <div
-                              className="font-mono-nums"
-                              style={{ fontSize: "var(--fs-12)", color: "#0D9B7A", letterSpacing: "0.05em", marginTop: 3 }}
-                            >
-                              {h.enterpriseCode} · {h.phone}
-                            </div>
-                          </div>
-                        </button>
-                        <button
-                          type="button"
-                          className="lg-demo-more"
-                          aria-label={expanded ? `收起${h.name}的场景说明` : `展开${h.name}的场景说明`}
-                          aria-expanded={expanded}
-                          title={expanded ? "收起场景说明" : "查看完整场景说明"}
-                          onClick={() =>
-                            setExpandedHints((prev) => {
-                              const next = new Set(prev)
-                              if (next.has(h.userId)) next.delete(h.userId)
-                              else next.add(h.userId)
-                              return next
-                            })
-                          }
-                        >
-                          <Info size={13} aria-hidden />
-                        </button>
-                      </div>
-                    )
-                  })}
-                </div>
-              )
-            })}
-          </div>
+        <Modal open title="演示账号速查" onClose={() => setHintsOpen(false)} width={440}>
+          <DemoAccountList onSelect={(hint) => void applyDemoHint(hint)} />
         </Modal>
       )}
 

@@ -6,6 +6,8 @@ import {
   currentTenantId,
   domains,
   fieldCatalog,
+  formulaFunctionByName,
+  formulaFunctionCategories,
   formulaFunctions,
   genId,
   hasConfiguredPrice,
@@ -40,7 +42,9 @@ import {
   checkSingleEnumFullCoverage,
   esc,
   evalFormula,
+  evalFormulaValue,
   fieldOptionsFor,
+  formulaStructure,
   groupPossible,
   linearTerms,
   matchesRule,
@@ -49,6 +53,7 @@ import {
   referencedFields,
   renderConditionPlain,
   renderConditionsHTML,
+  renderFormulaBackdrop,
   renderFormulaVisual,
   rulesOverlap,
 } from './engine';
@@ -60,6 +65,7 @@ import {
   specNoteOf,
   type PriceProduct,
 } from './productBinding';
+import { openPriceListCreateModal } from './priceListModal';
 
 type RouteState =
   | { view: 'lists' }
@@ -212,6 +218,7 @@ export function mountPriceTableV2(root: HTMLElement, options: MountOptions): { d
 
   function navigate(next: RouteState) {
     suspendedDialog = null;
+    hideProductsPopover();
     if (dialog.open) dialog.close();
     if (fxDialog.open) fxDialog.close();
     route = next;
@@ -243,6 +250,15 @@ export function mountPriceTableV2(root: HTMLElement, options: MountOptions): { d
   function productNamesOf(pl: PriceListProfile | null): string[] {
     return [
       ...coveredProductsOf(pl).map((p) => p.displayName),
+      ...missingProductIdsOf(pl).map(productLabel),
+      ...legacyProductsOf(pl).map((name) => `${name}（待核对）`),
+    ];
+  }
+
+  /** 适用品种悬浮浮层的完整明细：通用名 规格（批准文号），与品种授权 VarietyNames 同口径 */
+  function productHoverLinesOf(pl: PriceListProfile | null): string[] {
+    return [
+      ...coveredProductsOf(pl).map((p) => p.hoverName),
       ...missingProductIdsOf(pl).map(productLabel),
       ...legacyProductsOf(pl).map((name) => `${name}（待核对）`),
     ];
@@ -295,16 +311,6 @@ export function mountPriceTableV2(root: HTMLElement, options: MountOptions): { d
     byId('pt-v2-form-error')?.remove();
   }
 
-  const onDialogClickCapture = (e: Event) => {
-    const panel = byId('prodPanel');
-    const target = e.target as HTMLElement | null;
-    if (panel && !panel.hidden && target && !target.closest('#prodPanel, #prodTrigger')) {
-      panel.hidden = true;
-      byId('prodTrigger')?.setAttribute('aria-expanded', 'false');
-    }
-  };
-  dialog.addEventListener('click', onDialogClickCapture, true);
-
   form.onsubmit = (e) => {
     e.preventDefault();
     if (modalSubmit) modalSubmit();
@@ -338,19 +344,21 @@ export function mountPriceTableV2(root: HTMLElement, options: MountOptions): { d
       : '<span class="tag blue">品种价目表</span>';
   }
 
-  /** 品种标签：显示名统一口径；多规格品种悬停可见规格明细；档案缺失 / 待核对的旧名称单独标注 */
+  /** 品种标签：「通用名 规格」；悬停可见批准文号；超出 maxShow 的 +N 悬停弹出完整品种清单浮层 */
   function productChipsHTML(pl: PriceListProfile, maxShow: number, auto: boolean): string {
     const products = coveredProductsOf(pl);
     const names = productNamesOf(pl);
-    const specTitles = products.filter((p) => p.specs.length > 1).map((p) => `${p.displayName}：${specNoteOf(p)}`);
-    const title = specTitles.length ? ` title="${esc(specTitles.join('；'))}"` : '';
+    const hoverNames = productHoverLinesOf(pl);
     const chips = names
       .slice(0, maxShow)
-      .map((name, i) => `<span class="prod-tag${auto ? ' auto' : ''}${i >= products.length ? ' legacy' : ''}"${title}>${esc(name)}</span>`)
+      .map(
+        (name, i) =>
+          `<span class="prod-tag${auto ? ' auto' : ''}${i >= products.length ? ' legacy' : ''}" title="${esc(hoverNames[i] ?? name)}">${esc(name)}</span>`,
+      )
       .join('');
     const more =
       names.length > maxShow
-        ? `<span class="tag gray" title="${esc(names.join('、'))}">+${names.length - maxShow}</span>`
+        ? `<span class="tag gray prod-tag-more" tabindex="0" data-pl-products-hover="${esc(pl.id)}" aria-label="查看全部 ${names.length} 个适用品种">+${names.length - maxShow}</span>`
         : '';
     return `<div class="prod-tags">${chips}${more}</div>`;
   }
@@ -393,9 +401,11 @@ export function mountPriceTableV2(root: HTMLElement, options: MountOptions): { d
         <th scope="row">${esc(pl.name)}</th>
         <td data-label="类型"><span class="pl-kind ${general ? 'general' : ''}">${general ? '通用' : '品种专用'}</span></td>
         <td data-label="适用品种" class="pl-products">${
-          products.length > 3
-            ? `<details class="pl-coverage"><summary>${esc(products.slice(0, 2).join('、'))} 等 ${products.length} 个</summary><p>${esc(products.join('、'))}</p></details>`
-            : esc(products.join('、') || '暂无适用品种')
+          products.length
+            ? `<div class="pl-products-trigger" tabindex="0" data-pl-products-hover="${esc(pl.id)}"><span class="pl-products-text">${esc(
+                products.length > 2 ? products.slice(0, 2).join('、') : products.join('、'),
+              )}</span>${products.length > 2 ? `<span class="pl-products-more">等 ${products.length} 个</span>` : ''}</div>`
+            : '<span class="secondary">暂无适用品种</span>'
         }</td>
         <td data-label="已配置任务项">${Object.values(pl.rules ?? {}).filter((rules) => rules?.length).length}</td>
         <td data-label="引用数">${Number(pl.inUseTasks) || 0}</td>
@@ -490,256 +500,72 @@ export function mountPriceTableV2(root: HTMLElement, options: MountOptions): { d
   }
 
   function openPriceListModal(targetId: string | null = null) {
-    const source = targetId ? findPriceList(targetId) : null;
-    if (targetId && !source) return;
-    const isCopy = Boolean(source);
-
-    let scope: 'general' | 'products' = 'products';
-    let pickedProducts: string[] = [];
-    let initFrom = isCopy && source ? source.id : '__std__';
-    let productError = '';
-    let goEditAfterSave = false;
-
-    const title = isCopy ? '复制价目表' : '新建价目表';
-    const submitLabel = '保存并编辑价目';
-
-    openDialog(
-      title,
-      '<div id="plModalRoot" class="pl-modal-root"></div>',
-      submitLabel,
-      () => {
-        if (scope === 'general' && allPriceLists().some((pl) => pl.scope === 'general')) {
-          showFormError('已有通用价目表，请选择品种专用。');
-          return;
-        }
-        // 占用判断按品种稳定 ID：同商品名的两款药 ID 不同，互不占用、互不串用
-        const occupied = occupiedProductNames();
-        const products = PRODUCTS.filter((p) => pickedProducts.includes(p.id) && !occupied.has(p.id));
-        if (scope === 'products' && !products.length) {
-          productError = '请至少选择一个可用品种。';
-          renderModal();
-          byId('prodTrigger')?.focus();
-          return;
-        }
-        const lead = products[0]?.displayName ?? '';
-        const cleanName =
-          scope === 'general'
-            ? '通用价目表'
-            : (products.length === 1 ? lead : lead + '等' + products.length + '个品种') + '价目表';
-
-        let baseData: Pick<PriceListProfile, 'mode' | 'bands' | 'rules' | 'customServices' | 'standards'>;
-        if (initFrom === '__blank__') {
-          const defMode: SchemeMode = 'tier';
-          const emptyBands: Record<SchemeMode, GeoBand[]> = {
-            tier: makeBands(initialCities),
-            region: makeBands(initialRegions),
-            city: makeBands(Object.fromEntries(cityNames.map((c) => [c, c]))),
-          };
-          baseData = { mode: defMode, bands: emptyBands, rules: {}, customServices: [], standards: {} };
-        } else if (initFrom === '__std__') {
-          const def = makeDefaultClient('tier');
-          baseData = { ...def, customServices: [], standards: {} };
-        } else {
+    openPriceListCreateModal(
+      {
+        dialog,
+        byId,
+        esc,
+        products: PRODUCTS,
+        allPriceLists,
+        findPriceList,
+        occupiedProductNames,
+        productOf,
+        productLabel,
+        openDialog,
+        showFormError,
+        clearFormError,
+        onCancelClose: () => {
+          suspendedDialog = null;
+        },
+        buildBaseData: (initFrom, source) => {
+          if (initFrom === '__blank__') {
+            const defMode: SchemeMode = 'tier';
+            const emptyBands: Record<SchemeMode, GeoBand[]> = {
+              tier: makeBands(initialCities),
+              region: makeBands(initialRegions),
+              city: makeBands(Object.fromEntries(cityNames.map((c) => [c, c]))),
+            };
+            return { mode: defMode, bands: emptyBands, rules: {}, customServices: [], standards: {} };
+          }
+          if (initFrom === '__std__') {
+            const def = makeDefaultClient('tier');
+            return { ...def, customServices: [], standards: {} };
+          }
           const tpl = (findPriceList(initFrom) || source)!;
-          baseData = {
+          return {
             mode: tpl.mode,
             bands: structuredClone(tpl.bands),
             rules: structuredClone(tpl.rules),
             customServices: structuredClone(tpl.customServices ?? []),
             standards: structuredClone(tpl.standards ?? {}),
           };
-        }
-
-        const created: PriceListProfile = {
-          id: 'pl_' + genId().slice(0, 8),
-          clientId: currentTenantId,
-          name: cleanName,
-          scope,
-          // 保存品种稳定 ID，不存显示名
-          products: scope === 'products' ? products.map((p) => p.id) : [],
-          updatedAt: nowStr(),
-          inUseTasks: 0,
-          ...baseData,
-        };
-
-        const nextLists = [created, ...allPriceLists()];
-        if (saveDB({ ...db, activeListId: created.id, priceLists: nextLists })) {
-          dialog.close();
+        },
+        createAndSave: ({ name, scope, products, baseData }, { isCopy, goEditAfterSave }) => {
+          const created: PriceListProfile = {
+            id: 'pl_' + genId().slice(0, 8),
+            clientId: currentTenantId,
+            name,
+            scope,
+            // 保存品种稳定 ID，不存显示名
+            products,
+            updatedAt: nowStr(),
+            inUseTasks: 0,
+            ...baseData,
+          };
+          const nextLists = [created, ...allPriceLists()];
+          if (!saveDB({ ...db, activeListId: created.id, priceLists: nextLists })) return false;
           if (goEditAfterSave) {
             navigate({ view: 'catalog', plId: created.id, group: '医院拜访' });
-            showNotice((isCopy ? '已复制并打开' : '已创建并打开') + '「' + cleanName + '」');
+            showNotice((isCopy ? '已复制并打开' : '已创建并打开') + '「' + name + '」');
           } else {
             render();
-            showNotice((isCopy ? '已复制价目表' : '已创建价目表') + '「' + cleanName + '」');
+            showNotice((isCopy ? '已复制价目表' : '已创建价目表') + '「' + name + '」');
           }
-        }
+          return true;
+        },
       },
-      'narrow',
+      targetId,
     );
-
-    function renderModal() {
-      const lists = allPriceLists();
-      const hasGeneral = lists.some((pl) => pl.scope === 'general');
-      const occupied = occupiedProductNames();
-      const available = PRODUCTS.filter((p) => !occupied.has(p.id));
-      const modalRoot = byId('plModalRoot')!;
-      modalRoot.innerHTML = `
-        ${isCopy && source ? `<p class="pl-copy-source">复制来源　<strong>${esc(source.name)}</strong></p>` : ''}
-        <div class="pl-form-field">
-          <span class="pl-label">适用范围</span>
-          <div class="seg" role="group" aria-label="适用范围">
-            <button type="button" data-pl-scope="general" aria-pressed="${scope === 'general'}" class="${scope === 'general' ? 'active' : ''}" ${hasGeneral ? 'disabled' : ''}>通用价目表</button>
-            <button type="button" data-pl-scope="products" aria-pressed="${scope === 'products'}" class="${scope === 'products' ? 'active' : ''}">品种专用</button>
-          </div>
-          ${hasGeneral ? '<small>已有通用价目表，可为指定品种单独定价。</small>' : ''}
-        </div>
-        ${
-          scope === 'general'
-            ? `<p class="pl-copy-source">自动覆盖未单独定价的品种，当前适用 ${available.length} 个。</p>`
-            : `<div class="pl-form-field">
-            <label for="prodTrigger" class="pl-label">适用品种 <span class="req">*</span></label>
-            <button type="button" id="prodTrigger" class="prod-trigger" aria-expanded="false" aria-controls="prodPanel" ${productError ? 'aria-invalid="true" aria-describedby="prodError"' : ''}><span id="prodValue"></span><span aria-hidden="true">⌄</span></button>
-            <div id="prodPanel" class="prod-panel" hidden>
-              <input type="search" id="prodSearch" aria-label="搜索品种" placeholder="搜索通用名、商品名或批准文号">
-              <div class="prod-scroll">${[...available, ...PRODUCTS.filter((p) => occupied.has(p.id))]
-                .map(
-                  (p) => `
-                <label class="prod-option"><input type="checkbox" data-prod-pick="${esc(p.id)}" ${occupied.has(p.id) ? 'disabled' : ''} ${pickedProducts.includes(p.id) ? 'checked' : ''}>
-                <span>${esc(p.displayName)}</span>${p.specs.length > 1 ? `<small>含 ${p.specs.length} 个规格</small>` : ''}${occupied.has(p.id) ? `<small>已配置 · ${esc(occupied.get(p.id)!)}</small>` : ''}</label>`,
-                )
-                .join('')}
-                <p id="noProdMatch" class="no-prod-match" hidden>未找到匹配品种</p>
-              </div>
-              <div class="prod-tools"><button type="button" id="pickMatches" class="link">全选可选结果</button><button type="button" id="finishPick" class="soft sm">完成选择</button></div>
-            </div>
-            ${productError ? `<span class="field-msg error" id="prodError">${productError}</span>` : ''}
-            <small>按品种配置、不分规格：同一品种的多个规格 / 包装只列一项，保存后一并适用。保存后适用品种锁定，价格规则可继续维护。</small>
-          </div>`
-        }
-        ${
-          !isCopy
-            ? `<label class="pl-form-field field"><span class="pl-label">初始价目</span>
-          <select id="plInitFrom">
-            <option value="__std__">预置标准价目</option>
-            ${lists.map((pl) => `<option value="${esc(pl.id)}">沿用 · ${esc(pl.name)}</option>`).join('')}
-            <option value="__blank__">空白价目</option>
-          </select></label>`
-            : ''
-        }`;
-
-      modalRoot.querySelectorAll<HTMLButtonElement>('[data-pl-scope]').forEach((btn) => {
-        btn.onclick = () => {
-          scope = btn.dataset.plScope === 'general' ? 'general' : 'products';
-          productError = '';
-          renderModal();
-          modalRoot.querySelector<HTMLButtonElement>('[aria-pressed="true"]')?.focus();
-        };
-      });
-
-      const initSel = byId<HTMLSelectElement>('plInitFrom');
-      if (initSel) {
-        initSel.value = initFrom;
-        initSel.onchange = (e) => {
-          initFrom = (e.target as HTMLSelectElement).value;
-        };
-      }
-      if (scope === 'general') return;
-
-      const trigger = byId<HTMLButtonElement>('prodTrigger')!;
-      const panel = byId<HTMLElement>('prodPanel')!;
-      const search = byId<HTMLInputElement>('prodSearch')!;
-      const optionsEls = [...panel.querySelectorAll<HTMLInputElement>('[data-prod-pick]')];
-
-      function updateSelection() {
-        pickedProducts = optionsEls.filter((box) => box.checked && !box.disabled).map((box) => box.dataset.prodPick!);
-        // 已选回显用品种显示名
-        const pickedNames = pickedProducts.map(productLabel);
-        byId('prodValue')!.textContent =
-          pickedNames.length > 2
-            ? pickedNames.slice(0, 2).join('、') + ' 等 ' + pickedNames.length + ' 个品种'
-            : pickedNames.join('、') || '请选择品种（可多选）';
-        const matches = optionsEls.filter((box) => !box.disabled && !box.closest('label')?.hidden);
-        const pickAllBtn = byId<HTMLButtonElement>('pickMatches');
-        if (pickAllBtn) pickAllBtn.disabled = !matches.some((box) => !box.checked);
-        if (pickedProducts.length && productError) {
-          productError = '';
-          byId('prodError')?.remove();
-          trigger.removeAttribute('aria-invalid');
-          trigger.removeAttribute('aria-describedby');
-        }
-      }
-
-      function togglePicker(open: boolean) {
-        panel.hidden = !open;
-        trigger.setAttribute('aria-expanded', String(open));
-        if (open) search.focus();
-        else trigger.focus();
-      }
-
-      trigger.onclick = () => togglePicker(panel.hidden);
-      byId<HTMLButtonElement>('finishPick')!.onclick = () => togglePicker(false);
-      panel.onkeydown = (e) => {
-        if (e.key === 'Escape') {
-          e.preventDefault();
-          e.stopPropagation();
-          togglePicker(false);
-        }
-        if (e.key === 'Enter' && e.target === search) e.preventDefault();
-      };
-      search.oninput = () => {
-        // 搜索同时支持通用名、商品名（含规格 / 批准文号），选项值仍是稳定 ID
-        optionsEls.forEach((box) => {
-          const lbl = box.closest('label');
-          const product = productOf(box.dataset.prodPick ?? '');
-          if (lbl) lbl.hidden = !product || !matchPriceProduct(product, search.value);
-        });
-        const noMatch = byId('noProdMatch');
-        if (noMatch) noMatch.hidden = optionsEls.some((box) => !box.closest('label')?.hidden);
-        updateSelection();
-      };
-      panel.onchange = updateSelection;
-      byId<HTMLButtonElement>('pickMatches')!.onclick = () => {
-        optionsEls
-          .filter((box) => !box.disabled && !box.closest('label')?.hidden)
-          .forEach((box) => {
-            box.checked = true;
-          });
-        updateSelection();
-      };
-      updateSelection();
-    }
-
-    const foot = dialog.querySelector<HTMLElement>('.dlg-foot')!;
-    const prevFootHTML = foot.innerHTML;
-    foot.innerHTML = `
-      <button type="button" data-close>取消</button>
-      <button type="button" id="plSaveOnly">${isCopy ? '仅复制' : '仅创建'}</button>
-      <button type="submit" class="primary" id="pt-v2-submit-btn">${isCopy ? '复制并编辑价目' : '创建并编辑价目'}</button>`;
-    foot.querySelector<HTMLElement>('[data-close]')!.onclick = () => {
-      suspendedDialog = null;
-      dialog.close();
-    };
-    byId<HTMLButtonElement>('plSaveOnly')!.onclick = () => {
-      goEditAfterSave = false;
-      form.requestSubmit();
-    };
-    byId<HTMLButtonElement>('pt-v2-submit-btn')!.onclick = () => {
-      goEditAfterSave = true;
-    };
-    const restoreFoot = () => {
-      foot.innerHTML = prevFootHTML;
-      foot.querySelectorAll<HTMLElement>('[data-close]').forEach((btn) => {
-        btn.onclick = () => {
-          suspendedDialog = null;
-          dialog.close();
-        };
-      });
-      dialog.removeEventListener('close', restoreFoot);
-    };
-    dialog.addEventListener('close', restoreFoot);
-
-    renderModal();
-    byId('prodTrigger')?.focus();
   }
 
   function openDeletePriceList(id: string) {
@@ -871,7 +697,7 @@ export function mountPriceTableV2(root: HTMLElement, options: MountOptions): { d
   function amountHTML(v: number | string) {
     return (
       '<span class="amount"><span class="cur">¥</span>' +
-      Number(v).toLocaleString('zh-CN', { maximumFractionDigits: 2 }) +
+      Number(v).toLocaleString('zh-CN', { maximumFractionDigits: 0 }) +
       '</span>'
     );
   }
@@ -1413,6 +1239,8 @@ export function mountPriceTableV2(root: HTMLElement, options: MountOptions): { d
       suspendedDialog = {
         submit: prevSubmit,
         afterRestore: () => {
+          form.noValidate = true;
+          dialog.addEventListener('close', restoreNoValidate);
           resetErrors(side);
           renderEditor();
         },
@@ -1485,18 +1313,14 @@ export function mountPriceTableV2(root: HTMLElement, options: MountOptions): { d
       ): PayConfig | null => {
         if (state.mode === 'none') return { mode: 'none' };
         if (state.mode === 'fixed') {
-          if (
-            state.value === '' ||
-            state.value === null ||
-            state.value === undefined ||
-            !Number.isFinite(Number(state.value)) ||
-            Number(state.value) < 0
-          ) {
-            errors[key] = `请输入有效的${label}固定金额（须为 ≥ 0 的数字）。`;
+          const rawVal = String(state.value ?? '').trim();
+          const numVal = Number(rawVal);
+          if (!rawVal || !/^\d+$/.test(rawVal) || !Number.isSafeInteger(numVal) || numVal < 0) {
+            errors[key] = `请输入有效的${label}固定金额（仅支持 ≥ 0 的整数，不支持小数或负数）。`;
             hasErr = true;
             return null;
           }
-          return { mode: 'fixed', value: Number(state.value) };
+          return { mode: 'fixed', value: numVal };
         }
         if (!state.expr?.trim()) {
           errors[key] = `尚未配置${label}公式，请点击上方「编辑公式」完成配置。`;
@@ -1656,7 +1480,7 @@ export function mountPriceTableV2(root: HTMLElement, options: MountOptions): { d
                 ? `
               <div class="money-input-wrap">
                 <span class="money-prefix">¥</span>
-                <input class="money-input" type="number" min="0" step="0.01" placeholder="输入金额" aria-label="${titleText}" ${errMsg ? 'aria-invalid="true"' : ''} data-pay-input="${side}" value="${esc(state.value ?? '')}">
+                <input class="money-input" type="number" min="0" step="1" inputmode="numeric" placeholder="输入整数金额" aria-label="${titleText}" ${errMsg ? 'aria-invalid="true"' : ''} data-pay-input="${side}" value="${esc(state.value ?? '')}">
                 <span class="money-suffix">元/${esc(s.unit)}</span>
               </div>
               ${errMsg ? `<div class="field-msg error">${esc(errMsg)}</div>` : '<div class="mode-note">命中本规则条件时，直接按此固定金额结算。</div>'}
@@ -1811,6 +1635,12 @@ export function mountPriceTableV2(root: HTMLElement, options: MountOptions): { d
       });
     }
 
+    const restoreNoValidate = () => {
+      form.noValidate = false;
+      dialog.removeEventListener('close', restoreNoValidate);
+    };
+    form.noValidate = true;
+    dialog.addEventListener('close', restoreNoValidate);
     renderEditor();
   }
 
@@ -1851,6 +1681,8 @@ export function mountPriceTableV2(root: HTMLElement, options: MountOptions): { d
       suspendedDialog = {
         submit: prevSubmit,
         afterRestore: () => {
+          form.noValidate = true;
+          dialog.addEventListener('close', restoreNoValidate);
           resetErrors(side);
           renderFbEditor();
         },
@@ -1881,18 +1713,14 @@ export function mountPriceTableV2(root: HTMLElement, options: MountOptions): { d
       ): PayConfig | null => {
         if (state.mode === 'none') return { mode: 'none' };
         if (state.mode === 'fixed') {
-          if (
-            state.value === '' ||
-            state.value === null ||
-            state.value === undefined ||
-            !Number.isFinite(Number(state.value)) ||
-            Number(state.value) < 0
-          ) {
-            errors[key] = `请输入有效的${label}固定金额（须为 ≥ 0 的数字）。`;
+          const rawVal = String(state.value ?? '').trim();
+          const numVal = Number(rawVal);
+          if (!rawVal || !/^\d+$/.test(rawVal) || !Number.isSafeInteger(numVal) || numVal < 0) {
+            errors[key] = `请输入有效的${label}固定金额（仅支持 ≥ 0 的整数，不支持小数或负数）。`;
             hasErr = true;
             return null;
           }
-          return { mode: 'fixed', value: Number(state.value) };
+          return { mode: 'fixed', value: numVal };
         }
         if (!state.expr?.trim()) {
           errors[key] = `尚未配置${label}公式，请点击上方「编辑公式」完成配置。`;
@@ -1969,7 +1797,7 @@ export function mountPriceTableV2(root: HTMLElement, options: MountOptions): { d
                 ? `
               <div class="money-input-wrap">
                 <span class="money-prefix">¥</span>
-                <input class="money-input" type="number" min="0" step="0.01" placeholder="输入金额" ${errMsg ? 'aria-invalid="true"' : ''} data-pay-input="${side}" value="${esc(state.value ?? '')}">
+                <input class="money-input" type="number" min="0" step="1" inputmode="numeric" placeholder="输入整数金额" ${errMsg ? 'aria-invalid="true"' : ''} data-pay-input="${side}" value="${esc(state.value ?? '')}">
                 <span class="money-suffix">元/${esc(s.unit)}</span>
               </div>
               ${errMsg ? `<div class="field-msg error">${esc(errMsg)}</div>` : `<div class="mode-note">${isUniform ? '所有业务单直接按此固定金额结算。' : '未命中特定条件时，按此固定金额兜底结算。'}</div>`}
@@ -2043,6 +1871,12 @@ export function mountPriceTableV2(root: HTMLElement, options: MountOptions): { d
       });
     }
 
+    const restoreNoValidate = () => {
+      form.noValidate = false;
+      dialog.removeEventListener('close', restoreNoValidate);
+    };
+    form.noValidate = true;
+    dialog.addEventListener('close', restoreNoValidate);
     renderFbEditor();
   }
 
@@ -2063,6 +1897,7 @@ export function mountPriceTableV2(root: HTMLElement, options: MountOptions): { d
     let fnQuery = '';
     let fieldQuery = '';
     let selectedFn: (typeof formulaFunctions)[number] | null = null;
+    const openCategories = new Set(formulaFunctionCategories.filter((group) => group.defaultOpen).map((group) => group.id));
     const sampleValues: Record<string, number | null> = Object.fromEntries(
       numFields.map((f) => [f.name, f.sample ?? 1]),
     );
@@ -2092,8 +1927,14 @@ export function mountPriceTableV2(root: HTMLElement, options: MountOptions): { d
 
       <div class="fx-ide">
         <div class="fx-col">
-          <div class="fx-col-head"><input type="search" id="fnSearch" aria-label="搜索函数" placeholder="搜索函数"></div>
-          <div class="fx-list" id="fnList" data-role="fnList"></div>
+          <div class="fx-col-head">
+            <input type="search" id="fnSearch" aria-label="搜索函数" placeholder="搜索函数名或用途">
+            <div class="fx-fn-toolbar">
+              <span id="fnCountHint" aria-live="polite">共 ${formulaFunctions.length} 个函数</span>
+              <button type="button" class="ghost sm" id="fnToggleAll" aria-controls="fnList" aria-expanded="false">展开全部</button>
+            </div>
+          </div>
+          <div class="fx-list" id="fnList" data-role="fnList" role="group" aria-label="函数分类列表"></div>
         </div>
         <div class="fx-col">
           <div class="fx-col-head"><input type="search" id="fieldSearch" aria-label="搜索业务字段" placeholder="搜索业务字段"></div>
@@ -2101,14 +1942,23 @@ export function mountPriceTableV2(root: HTMLElement, options: MountOptions): { d
         </div>
         <div class="fx-col fx-editor-pane">
           <div class="fx-editor-bar">
-            <span class="fx-target-label">${sideLabel} =</span>
+            <div class="fx-editor-bar-left">
+              <span class="fx-target-label">${sideLabel} =</span>
+              <span class="fx-legend" aria-hidden="true">
+                <span class="fx-legend-chip fn">函数</span>
+                <span class="fx-legend-chip field">字段</span>
+              </span>
+            </div>
             <div class="actions" style="gap:6px">
               <button type="button" class="ghost sm" id="fxClear">清空</button>
               <button type="button" class="ghost sm" id="fxCopy">复制</button>
             </div>
           </div>
           <div class="fx-edit-wrap">
-            <textarea class="fx-textarea" id="fxTextarea" aria-label="${sideLabel}公式" placeholder="单击左侧函数或字段在光标处插入，或直接输入数字与运算符"></textarea>
+            <div class="fx-editor-surface" id="fxEditorSurface">
+              <div class="fx-backdrop" id="fxBackdrop" aria-hidden="true"></div>
+              <textarea class="fx-textarea" id="fxTextarea" spellcheck="false" autocomplete="off" autocapitalize="off" aria-label="${sideLabel}公式" placeholder="单击左侧函数或字段在光标处插入，或直接输入数字与运算符"></textarea>
+            </div>
           </div>
           <div class="fx-ops">
             <span class="secondary">运算符</span>
@@ -2120,7 +1970,16 @@ export function mountPriceTableV2(root: HTMLElement, options: MountOptions): { d
       </div>`;
 
     const textarea = byId<HTMLTextAreaElement>('fxTextarea')!;
+    const backdrop = byId<HTMLElement>('fxBackdrop')!;
+    const editorSurface = byId<HTMLElement>('fxEditorSurface')!;
     textarea.value = exprText;
+
+    function syncBackdrop() {
+      const caret = document.activeElement === textarea ? (textarea.selectionStart ?? -1) : -1;
+      backdrop.innerHTML = renderFormulaBackdrop(textarea.value, caret);
+      backdrop.scrollTop = textarea.scrollTop;
+      backdrop.scrollLeft = textarea.scrollLeft;
+    }
 
     function insertAtCursor(snippet: string, back = 0) {
       const start = textarea.selectionStart ?? textarea.value.length;
@@ -2133,23 +1992,66 @@ export function mountPriceTableV2(root: HTMLElement, options: MountOptions): { d
     }
 
     function renderFnList() {
-      const q = fnQuery.trim().toUpperCase();
-      const list = formulaFunctions.filter((f) => f.name.includes(q) || f.label.includes(fnQuery.trim()));
+      const query = fnQuery.trim();
+      const nameQuery = query.toUpperCase();
+      const matches = new Set<string>();
+      const groups = formulaFunctionCategories.map((group) => {
+        const items = group.names.flatMap((name) => {
+          const fn = formulaFunctionByName.get(name);
+          if (!fn || !(fn.name.includes(nameQuery) || fn.label.includes(query) || fn.desc.includes(query) || group.title.includes(query))) return [];
+          matches.add(name);
+          return [`<button type="button" class="fx-item ${selectedFn?.name === name ? 'selected' : ''}" data-fn="${name}" title="${esc(fn.syntax)}"><b>${name}</b><small>${esc(fn.label)}</small></button>`];
+        });
+        if (!items.length) return '';
+        const open = query || openCategories.has(group.id) ? ' open' : '';
+        return `<details data-fn-category="${group.id}"${open}>
+          <summary class="fx-list-title">${esc(group.title)}</summary>
+          ${items.join('')}
+        </details>`;
+      });
+
       const fnListEl = byId('fnList')!;
-      fnListEl.innerHTML =
-        '<div class="fx-list-title">常用金额函数</div>' +
-        (list
-          .map(
-            (f) =>
-              `<button type="button" class="fx-item ${selectedFn?.name === f.name ? 'selected' : ''}" data-fn="${f.name}"><b>${f.name}</b><small>${esc(f.label)}</small></button>`,
-          )
-          .join('') || '<div class="secondary" style="padding:10px 8px">无匹配函数</div>');
-      fnListEl.querySelectorAll<HTMLButtonElement>('[data-fn]').forEach((btn) => {
+      fnListEl.innerHTML = matches.size
+        ? groups.join('')
+        : '<div class="secondary" style="padding:10px 8px">无匹配函数</div>';
+      byId('fnCountHint')!.textContent = query ? `找到 ${matches.size} 个函数` : `共 ${formulaFunctions.length} 个函数`;
+
+      const categories = Array.from(fnListEl.querySelectorAll<HTMLDetailsElement>('details[data-fn-category]'));
+      const toggleAll = byId<HTMLButtonElement>('fnToggleAll')!;
+      const allOpen = () => categories.every((category) => category.open);
+      const syncToggle = () => {
+        const expanded = allOpen();
+        toggleAll.setAttribute('aria-expanded', String(expanded));
+        toggleAll.textContent = expanded ? '收起全部' : '展开全部';
+      };
+      toggleAll.hidden = categories.length === 0;
+      toggleAll.onclick = () => {
+        const open = !allOpen();
+        categories.forEach((category) => { category.open = open; });
+        syncToggle();
+      };
+      categories.forEach((category) => {
+        category.ontoggle = () => {
+          if (category.parentElement !== fnListEl) return;
+          if (!query) {
+            const id = category.dataset.fnCategory!;
+            if (category.open) openCategories.add(id);
+            else openCategories.delete(id);
+          }
+          syncToggle();
+        };
+      });
+      syncToggle();
+
+      const buttons = fnListEl.querySelectorAll<HTMLButtonElement>('[data-fn]');
+      buttons.forEach((btn) => {
         btn.onclick = () => {
-          selectedFn = formulaFunctions.find((f) => f.name === btn.dataset.fn) ?? null;
-          renderFnList();
+          const fn = formulaFunctionByName.get(btn.dataset.fn!);
+          if (!fn) return;
+          selectedFn = fn;
+          buttons.forEach((item) => item.classList.toggle('selected', item.dataset.fn === fn.name));
           renderDoc();
-          if (selectedFn) insertAtCursor(selectedFn.name + '()', 1);
+          insertAtCursor(fn.name + '()', fn.zeroArgs ? 0 : 1);
         };
       });
     }
@@ -2165,7 +2067,7 @@ export function mountPriceTableV2(root: HTMLElement, options: MountOptions): { d
         html += items
           .map(
             (f) =>
-              `<button type="button" class="fx-item" data-field-name="${esc(f.name)}"><span>${esc(f.name)}</span><small>${esc(f.unit || '数值')}</small></button>`,
+              `<button type="button" class="fx-item fx-field-item" data-field-name="${esc(f.name)}"><span class="fx-field-main"><span class="fx-field-icon" aria-hidden="true">#</span><span class="fx-field-name">${esc(f.name)}</span></span><small>${esc(f.unit || '数值')}</small></button>`,
           )
           .join('');
       });
@@ -2191,22 +2093,21 @@ export function mountPriceTableV2(root: HTMLElement, options: MountOptions): { d
     function detectTypingHint(raw: string): string | null {
       const trimmed = raw.trim();
       if (!trimmed) return '请单击左侧函数或字段插入，或直接使用上方 AI 生成公式。';
-      const emptyCall = trimmed.match(/\b(IF|MAX|MIN|ROUND|CEIL|FLOOR)\s*\(\s*\)/i);
-      if (emptyCall) {
-        const fn = emptyCall[1].toUpperCase();
-        if (fn === 'IF') return '正在填写 IF：请先输入判断条件，再用逗号分隔成立和不成立时的金额。';
-        if (fn === 'ROUND') return '正在填写 ROUND：请输入金额表达式和保留小数位，如 ROUND(表达式, 0)。';
-        return `正在填写 ${fn}：请在括号内输入字段或数值参数。`;
+      const structure = formulaStructure(trimmed);
+      for (const [, name] of structure.matchAll(/\b([a-z][a-z0-9_]*)\s*[（(]\s*[）)]/gi)) {
+        const fn = formulaFunctionByName.get(name.toUpperCase());
+        if (fn && !fn.zeroArgs && !fn.optionalArgs) return `正在填写 ${fn.name}（${fn.label}）：请参考 ${fn.syntax} 填入参数。`;
       }
-      if (/[+\-×÷*/,(<>≤≥=]$/.test(trimmed)) return '正在继续输入：请补充下一个字段、数值或函数。';
-      const openCount = (trimmed.match(/\(|（/g) ?? []).length;
-      const closeCount = (trimmed.match(/\)|）/g) ?? []).length;
+      if (/[+\-×÷*/,(<>≤≥=]$/.test(structure)) return '正在继续输入：请补充下一个字段、数值或函数。';
+      const openCount = (structure.match(/[（(]/g) ?? []).length;
+      const closeCount = (structure.match(/[）)]/g) ?? []).length;
       if (openCount > closeCount) return '括号尚未闭合：请继续填写内容并补全右括号 )。';
       return null;
     }
 
     function refreshPreview() {
       exprText = textarea.value;
+      syncBackdrop();
       const live = byId('fxLiveBox')!;
       const footNote = byId('pt-v2-fxFootNote')!;
       const confirmBtn = byId<HTMLButtonElement>('pt-v2-fxConfirm')!;
@@ -2214,6 +2115,7 @@ export function mountPriceTableV2(root: HTMLElement, options: MountOptions): { d
 
       if (typingHint) {
         textarea.classList.remove('invalid');
+        editorSurface.classList.remove('invalid');
         live.hidden = false;
         live.className = 'fx-live-box hint';
         live.innerHTML = `<div class="field-msg" style="color:var(--info)">${esc(typingHint)}</div>`;
@@ -2275,20 +2177,34 @@ export function mountPriceTableV2(root: HTMLElement, options: MountOptions): { d
               throw new Error('请输入有效的示例「' + f.name + '」（非负数字）。');
             }
           }
-          total.textContent = money(evalFormula(exprText, allowedNames, sampleValues));
+          const result = evalFormulaValue(exprText, allowedNames, sampleValues);
+          const isText = typeof result === 'string';
+          if (!isText && !Number.isInteger(result)) {
+            throw new Error(
+              '计算结果为小数（' +
+                result +
+                '），对公/对私金额仅支持整数，请使用 ROUND(..., 0)、CEIL(...) 或 FLOOR(...) 取整',
+            );
+          }
+          live.querySelector<HTMLElement>('.fx-live-top > span')!.textContent = isText ? '文本试算结果' : sideLabel + '试算结果';
+          total.textContent = isText ? result || '（空文本）' : money(result);
           total.parentElement!.hidden = false;
           err.textContent = '';
           err.hidden = true;
           live.className = 'fx-live-box ok';
           textarea.classList.remove('invalid');
-          confirmBtn.disabled = false;
-          footNote.textContent = '公式校验通过，点击右侧按钮确认采用';
+          editorSurface.classList.remove('invalid');
+          confirmBtn.disabled = isText;
+          footNote.textContent = isText
+            ? '价目表金额需返回非负整数，可配合 NUM 或 IF 使用'
+            : '公式校验通过，点击右侧按钮确认采用';
         } catch (e) {
           total.parentElement!.hidden = true;
           err.textContent = e instanceof Error ? e.message : String(e);
           err.hidden = false;
           live.className = 'fx-live-box err';
           textarea.classList.add('invalid');
+          editorSurface.classList.add('invalid');
           confirmBtn.disabled = true;
           footNote.textContent = '请先根据上方提示修正公式错误';
         }
@@ -2358,6 +2274,14 @@ export function mountPriceTableV2(root: HTMLElement, options: MountOptions): { d
       renderFieldList();
     };
     textarea.oninput = refreshPreview;
+    textarea.onscroll = () => {
+      backdrop.scrollTop = textarea.scrollTop;
+      backdrop.scrollLeft = textarea.scrollLeft;
+    };
+    textarea.onkeyup = syncBackdrop;
+    textarea.onclick = syncBackdrop;
+    textarea.onfocus = syncBackdrop;
+    textarea.onblur = syncBackdrop;
     fxBody.querySelectorAll<HTMLButtonElement>('[data-ins-op]').forEach((btn) => {
       btn.onclick = () => insertAtCursor(' ' + (btn.dataset.insOp ?? '') + ' ');
     });
@@ -2928,16 +2852,159 @@ export function mountPriceTableV2(root: HTMLElement, options: MountOptions): { d
   };
   mainEl.addEventListener('click', onMainClick);
 
+  /* ==================== 适用品种悬浮浮层（对齐品种授权 VarietyNames） ==================== */
+  const productsPopover = document.createElement('div');
+  productsPopover.className = 'pl-products-popover';
+  productsPopover.setAttribute('role', 'tooltip');
+  productsPopover.hidden = true;
+  root.append(productsPopover);
+
+  let popoverHideTimer: ReturnType<typeof setTimeout> | null = null;
+  let activeHoverTrigger: HTMLElement | null = null;
+
+  function cancelPopoverHide() {
+    if (popoverHideTimer) {
+      clearTimeout(popoverHideTimer);
+      popoverHideTimer = null;
+    }
+  }
+
+  function hideProductsPopover() {
+    cancelPopoverHide();
+    productsPopover.hidden = true;
+    activeHoverTrigger = null;
+  }
+
+  function scheduleHideProductsPopover() {
+    cancelPopoverHide();
+    popoverHideTimer = setTimeout(hideProductsPopover, 120);
+  }
+
+  function placeProductsPopover(anchor: HTMLElement) {
+    const GAP = 6;
+    const EDGE = 8;
+    const TOP_EDGE = 64;
+    const MAX_H = 360;
+    const r = anchor.getBoundingClientRect();
+    const vw = window.innerWidth;
+    const vh = window.innerHeight;
+    productsPopover.style.maxHeight = 'none';
+    productsPopover.style.left = '0px';
+    const below = vh - r.bottom - EDGE;
+    const above = r.top - TOP_EDGE;
+    const wanted = Math.min(productsPopover.offsetHeight, MAX_H) + GAP;
+    const up = wanted > below && above > below;
+    productsPopover.style.left = `${Math.max(EDGE, Math.min(r.left, vw - EDGE - productsPopover.offsetWidth))}px`;
+    productsPopover.style.transformOrigin = up ? 'bottom center' : 'top center';
+    productsPopover.style.maxHeight = `${Math.min(MAX_H, Math.max(0, (up ? above : below) - GAP))}px`;
+    if (up) {
+      productsPopover.style.top = 'auto';
+      productsPopover.style.bottom = `${vh - r.top + GAP}px`;
+    } else {
+      productsPopover.style.bottom = 'auto';
+      productsPopover.style.top = `${r.bottom + GAP}px`;
+    }
+  }
+
+  function showProductsPopover(trigger: HTMLElement) {
+    const plId = trigger.dataset.plProductsHover;
+    if (!plId) return;
+    const pl = findPriceList(plId);
+    const lines = productHoverLinesOf(pl);
+    if (!lines.length) return;
+    cancelPopoverHide();
+    activeHoverTrigger = trigger;
+    productsPopover.innerHTML = `
+      <div class="pl-products-popover-inner">
+        <div class="pl-products-popover-head">共 ${lines.length} 个品种</div>
+        ${lines.map((line) => `<div class="pl-products-popover-item">${esc(line)}</div>`).join('')}
+      </div>`;
+    productsPopover.hidden = false;
+    placeProductsPopover(trigger);
+  }
+
+  const onMainMouseOver = (e: MouseEvent) => {
+    const trigger = (e.target as HTMLElement).closest<HTMLElement>('[data-pl-products-hover]');
+    if (!trigger) return;
+    if (trigger === activeHoverTrigger && !productsPopover.hidden) {
+      cancelPopoverHide();
+      return;
+    }
+    showProductsPopover(trigger);
+  };
+
+  const onMainMouseOut = (e: MouseEvent) => {
+    const trigger = (e.target as HTMLElement).closest<HTMLElement>('[data-pl-products-hover]');
+    if (!trigger) return;
+    const related = e.relatedTarget as Node | null;
+    if (related && (trigger.contains(related) || productsPopover.contains(related))) return;
+    scheduleHideProductsPopover();
+  };
+
+  const onMainFocusIn = (e: FocusEvent) => {
+    const trigger = (e.target as HTMLElement).closest<HTMLElement>('[data-pl-products-hover]');
+    if (trigger) showProductsPopover(trigger);
+  };
+
+  const onMainFocusOut = (e: FocusEvent) => {
+    const trigger = (e.target as HTMLElement).closest<HTMLElement>('[data-pl-products-hover]');
+    if (!trigger) return;
+    const related = e.relatedTarget as Node | null;
+    if (related && productsPopover.contains(related)) return;
+    hideProductsPopover();
+  };
+
+  const onPopoverMouseEnter = () => cancelPopoverHide();
+  const onPopoverMouseLeave = (e: MouseEvent) => {
+    const related = e.relatedTarget as Node | null;
+    if (related && activeHoverTrigger?.contains(related)) return;
+    scheduleHideProductsPopover();
+  };
+
+  const onPopoverKeydown = (e: KeyboardEvent) => {
+    if (e.key === 'Escape' && !productsPopover.hidden) {
+      hideProductsPopover();
+    }
+  };
+
+  const onWindowScrollOrResize = (e: Event) => {
+    if (productsPopover.hidden) return;
+    if (e.type === 'scroll' && e.target instanceof Node && productsPopover.contains(e.target)) return;
+    if (e.type === 'resize' && activeHoverTrigger && document.contains(activeHoverTrigger)) {
+      placeProductsPopover(activeHoverTrigger);
+      return;
+    }
+    hideProductsPopover();
+  };
+
+  mainEl.addEventListener('mouseover', onMainMouseOver);
+  mainEl.addEventListener('mouseout', onMainMouseOut);
+  mainEl.addEventListener('focusin', onMainFocusIn);
+  mainEl.addEventListener('focusout', onMainFocusOut);
+  productsPopover.addEventListener('mouseenter', onPopoverMouseEnter);
+  productsPopover.addEventListener('mouseleave', onPopoverMouseLeave);
+  document.addEventListener('keydown', onPopoverKeydown, true);
+  window.addEventListener('scroll', onWindowScrollOrResize, true);
+  window.addEventListener('resize', onWindowScrollOrResize);
+
   render();
 
   return {
     destroy() {
       if (noticeTimer) clearTimeout(noticeTimer);
+      hideProductsPopover();
+      productsPopover.remove();
       document.removeEventListener('keydown', onDocKeydown);
       document.removeEventListener('click', onDocClickCapture, true);
-      dialog.removeEventListener('click', onDialogClickCapture, true);
+      document.removeEventListener('keydown', onPopoverKeydown, true);
+      window.removeEventListener('scroll', onWindowScrollOrResize, true);
+      window.removeEventListener('resize', onWindowScrollOrResize);
       mainEl.removeEventListener('change', onMainChange);
       mainEl.removeEventListener('click', onMainClick);
+      mainEl.removeEventListener('mouseover', onMainMouseOver);
+      mainEl.removeEventListener('mouseout', onMainMouseOut);
+      mainEl.removeEventListener('focusin', onMainFocusIn);
+      mainEl.removeEventListener('focusout', onMainFocusOut);
       if (dialog.open) dialog.close();
       if (fxDialog.open) fxDialog.close();
     },

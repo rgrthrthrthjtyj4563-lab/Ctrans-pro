@@ -14,7 +14,7 @@
 
 > 根目录下的 `output/`、`outputs/`、`文档/` 等为本地工作材料，已在 `.gitignore` 中排除，不会进入仓库。
 
-## 快速启动（面向开发者）
+## 启动 8443 演示
 
 ### 第 0 步：准备环境
 
@@ -42,7 +42,7 @@ cd Ctrans-pro/业务分析与设计准备
 ### 第 2 步：安装依赖
 
 ```bash
-pnpm install
+pnpm install --frozen-lockfile
 ```
 
 ### 第 3 步：启动
@@ -51,7 +51,7 @@ pnpm install
 pnpm dev
 ```
 
-启动成功后浏览器访问 **<http://localhost:8443>**。
+启动成功后浏览器访问 **<http://localhost:8443>**。8443 演示统一从本仓库默认分支的 `业务分析与设计准备/` 启动。
 
 ### 常用命令
 
@@ -62,7 +62,7 @@ pnpm dev
 | `pnpm dev` | 启动本地开发服务器（端口 8443） |
 | `pnpm test` | 运行单元 / 回归测试（Vitest） |
 | `pnpm build` | 生产构建，输出到 `dist/` |
-| `pnpm preview` | 本地预览构建产物 |
+| `pnpm preview` | 预览本次 `pnpm build` 生成的构建产物 |
 
 ## 常见问题
 

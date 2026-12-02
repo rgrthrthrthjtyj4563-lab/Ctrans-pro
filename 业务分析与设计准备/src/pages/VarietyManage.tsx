@@ -29,8 +29,8 @@ export function VarietyManage({ addToast }: Props) {
   const pharmaName = (principal.realm === 'TENANT' ? principal.tenantName : '') || DEMO_HOLDER;
 
   const [view, setView] = useState<'list' | 'create'>('list');
-  /** 每次进入新建页的会话：key 强制重挂载，importOpen 决定初始形态 */
-  const [createSession, setCreateSession] = useState<{ key: number; importOpen: boolean } | null>(null);
+  /** 每次进入新建页的会话 key：强制重挂载，清单从空开始 */
+  const [createSessionKey, setCreateSessionKey] = useState<number | null>(null);
   const sessionSeqRef = useRef(0);
   const [detailId, setDetailId] = useState<string | null>(null);
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -58,15 +58,15 @@ export function VarietyManage({ addToast }: Props) {
   const editingVariety = editingId ? varieties.find((variety) => variety.id === editingId) ?? null : null;
   const deleteTarget = deleteTargetId ? varieties.find((variety) => variety.id === deleteTargetId) ?? null : null;
 
-  function openCreate(options: { importOpen?: boolean } = {}) {
+  function openCreate() {
     sessionSeqRef.current += 1;
-    setCreateSession({ key: sessionSeqRef.current, importOpen: Boolean(options.importOpen) });
+    setCreateSessionKey(sessionSeqRef.current);
     setView('create');
   }
 
   /** 新建成功返回列表：重置筛选、滚动到顶部、置顶高亮并反馈 */
   function handleCreated(rows: Variety[]) {
-    setView('list'); setSearch(''); setCreateSession(null);
+    setView('list'); setSearch(''); setCreateSessionKey(null);
     setRecentCreatedIds(new Set(rows.map((row) => row.id)));
     if (rows.length === 1) {
       addToast({ type: 'success', title: '品种档案创建成功', description: `${rows[0].genericName}（${rows[0].approvalNo}）已加入品种列表。` });
@@ -85,10 +85,10 @@ export function VarietyManage({ addToast }: Props) {
     addToast({ type: 'success', title: '已删除品种', description: genericName });
   }
 
-  if (view === 'create' && createSession) {
+  if (view === 'create' && createSessionKey !== null) {
     return <VarietyCreatePage
-      key={createSession.key} pharmaName={pharmaName} varieties={varieties} autoOpenImport={createSession.importOpen}
-      addToast={addToast} onCancel={() => { setView('list'); setCreateSession(null); }} onCreated={handleCreated}
+      key={createSessionKey} pharmaName={pharmaName} varieties={varieties}
+      addToast={addToast} onCancel={() => { setView('list'); setCreateSessionKey(null); }} onCreated={handleCreated}
       onSubmit={(inputs) => createVarieties(inputs)}
     />;
   }
@@ -98,8 +98,7 @@ export function VarietyManage({ addToast }: Props) {
     <div className="vm-list-body" ref={listBodyRef}>
       <div className="vm-toolbar">
         <div className="vm-toolbar-left">
-          {canWrite && <Button variant="primary" icon={<Plus size={15} />} onClick={() => openCreate()}>新建品种</Button>}
-          {canWrite && <Button variant="outline" onClick={() => openCreate({ importOpen: true })}>批量导入</Button>}
+          {canWrite && <Button variant="primary" icon={<Plus size={15} />} onClick={openCreate}>新建品种</Button>}
         </div>
         <div className="vm-toolbar-right">
           <label className="vm-search-box"><Search size={15} color="#98A2B3" aria-hidden="true" /><input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="搜索通用名、商品名、批准文号" aria-label="搜索品种" /></label>
@@ -144,7 +143,6 @@ export function VarietyManage({ addToast }: Props) {
         setEditingId(null); setDetailId(result.data.id); addToast({ type: 'success', title: '品种已更新', description: result.data.genericName });
         return { ok: true };
       }}
-      onCreateNew={() => { setEditingId(null); setDetailId(null); openCreate(); }}
     />}
     <ConfirmDialog
       open={Boolean(deleteTarget)} variant="danger" title="删除品种"

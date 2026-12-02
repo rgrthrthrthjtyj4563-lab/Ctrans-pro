@@ -563,7 +563,7 @@ export const seedVendors: Vendor[] = [
       occurredAt: '2026-08-05', foundAt: '2026-08-08', fact: '市场监管局通报商业贿赂调查，系统自动冻结。',
       relatedVendor: '博远医药咨询有限公司', relatedVendorId: 'VND-006', relatedMahId: MAH_ID,
       relatedProjectId: 'PRJ-006', relatedContractId: 'CT-006',
-      evidenceFiles: ['监管通报.pdf'], initialMeasure: '冻结服务商',
+      evidenceFiles: ['监管通报.pdf'], initialMeasure: '冻结服务提供方',
       investigationConclusion: '', rectification: '', ownerId: ACTORS.compliance.id, ownerName: '周敏', dueDate: '2026-09-15', reviewConclusion: '',
     }],
     timeline: [ev('2026-08-08 19:12', '系统', '系统预警', '冻结', '高风险违规 WF-2026-021', { before: '可合作', after: '冻结' })],
@@ -651,14 +651,14 @@ export function checkVendorEligibility(
   const mode = input.mode || '新增';
 
   if (['冻结', '退出', '限制合作'].includes(vendor.status)) {
-    push('VND-001', '服务商状态不是「可合作」', 'BLOCK', `当前状态：${vendor.status}`);
+    push('VND-001', '服务提供方状态不是「可合作」', 'BLOCK', `当前状态：${vendor.status}`);
   } else if (vendor.status === '复审中') {
-    if (mode === '新增') push('VND-001', '服务商状态不是「可合作」', 'BLOCK', '复审中禁止新增项目');
-    else push('VND-001', '服务商状态不是「可合作」', 'MANUAL_REVIEW', '复审中存量项目须人工复核');
+    if (mode === '新增') push('VND-001', '服务提供方状态不是「可合作」', 'BLOCK', '复审中禁止新增项目');
+    else push('VND-001', '服务提供方状态不是「可合作」', 'MANUAL_REVIEW', '复审中存量项目须人工复核');
   } else if (vendor.status !== '可合作') {
-    push('VND-001', '服务商状态不是「可合作」', 'BLOCK', `当前状态：${vendor.status}`);
+    push('VND-001', '服务提供方状态不是「可合作」', 'BLOCK', `当前状态：${vendor.status}`);
   } else {
-    push('VND-001', '服务商状态不是「可合作」', 'OK', '可合作');
+    push('VND-001', '服务提供方状态不是「可合作」', 'OK', '可合作');
   }
 
   if (!vendor.accessValidUntil || vendor.accessValidUntil < input.date) {
@@ -713,11 +713,11 @@ export function checkSettlementEligibility(
   };
 
   if (['冻结', '退出'].includes(vendor.status) || !vendor.accessValidUntil) {
-    push('SET-001', '服务商状态为冻结、退出或准入失效', 'BLOCK', `状态 ${vendor.status}`);
+    push('SET-001', '服务提供方状态为冻结、退出或准入失效', 'BLOCK', `状态 ${vendor.status}`);
   } else if (vendor.status === '复审中' || vendor.status === '限制合作') {
-    push('SET-001', '服务商状态为冻结、退出或准入失效', 'MANUAL_REVIEW', `${vendor.status}，存量结算须人工复核`);
+    push('SET-001', '服务提供方状态为冻结、退出或准入失效', 'MANUAL_REVIEW', `${vendor.status}，存量结算须人工复核`);
   } else {
-    push('SET-001', '服务商状态为冻结、退出或准入失效', 'OK', vendor.status);
+    push('SET-001', '服务提供方状态为冻结、退出或准入失效', 'OK', vendor.status);
   }
 
   const contract = vendor.contracts.find((c) => c.status === '已生效');

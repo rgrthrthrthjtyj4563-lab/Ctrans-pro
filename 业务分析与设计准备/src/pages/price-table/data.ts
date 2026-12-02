@@ -89,6 +89,9 @@ export interface BizProfile {
 export interface FormulaFnDoc {
   name: string;
   label: string;
+  category: string;
+  zeroArgs?: true;
+  optionalArgs?: true;
   syntax: string;
   desc: string;
   example: string;
@@ -329,12 +332,70 @@ export const bizFieldProfile: Record<string, BizProfile> = {
 };
 
 export const formulaFunctions: FormulaFnDoc[] = [
-  { name: 'IF', label: '按条件选值', syntax: 'IF(判断条件, 成立时金额, 不成立时金额)', desc: '拜访满 30 分钟支付 600 元，未满 30 分钟支付 480 元。', example: 'IF([拜访时长] >= 30, 600, 480)' },
-  { name: 'MAX', label: '取最大值', syntax: 'MAX(数值1, 数值2, ...)', desc: '会议超过 20 人才加钱。来了 18 人，超员费是 0 元；来了 23 人，只收 3 人的超员费。', example: '10000 + MAX(0, [参会人数] - 20) × 500' },
-  { name: 'MIN', label: '取最小值', syntax: 'MIN(数值1, 数值2, ...)', desc: '一场义诊最多付 5,000 元。算出 4,200 元就付 4,200 元；算出 5,600 元也只付 5,000 元。', example: 'MIN(5000, [专家数量] × 600 + [医护人次] × 200)' },
-  { name: 'ROUND', label: '四舍五入', syntax: 'ROUND(金额表达式, 保留小数位)', desc: '金额按整元支付时，512.4 元付 512 元，512.6 元付 513 元。', example: 'ROUND(500 × [档位系数], 0)' },
-  { name: 'CEIL', label: '向上取整', syntax: 'CEIL(数值)', desc: '每 15 分钟收 100 元，拜访 16 分钟按两段计算，共 200 元。', example: 'CEIL([拜访时长] ÷ 15) × 100' },
-  { name: 'FLOOR', label: '向下取整', syntax: 'FLOOR(数值)', desc: '每满 10 分钟收 80 元，拜访 26 分钟只算两段，共 160 元。', example: 'FLOOR([拜访时长] ÷ 10) × 80' },
+  /* 逻辑函数 */
+  { name: 'IF', label: '条件判断', category: '逻辑函数', syntax: 'IF(判断条件, 成立返回值, 不成立返回值)', desc: '按条件返回不同结果。例如拜访满 30 分钟支付 600 元，未满 30 分钟支付 480 元。', example: 'IF([拜访时长] >= 30, 600, 480)' },
+  { name: 'IFS', label: '多条件判断', category: '逻辑函数', syntax: 'IFS(条件1, 值1, 条件2, 值2, ...)', desc: '依次检查多个条件，返回第一个满足条件的结果，适合阶梯分段计价。', example: 'IFS([参会人数] >= 50, 18000, [参会人数] >= 20, 12000, 1, 8000)' },
+  { name: 'AND', label: '且（全部满足）', category: '逻辑函数', syntax: 'AND(条件1, 条件2, ...)', desc: '所有条件都成立时返回 1（真），否则返回 0（假），常配合 IF 使用。', example: 'IF(AND([专家数量] >= 2, [医护人次] >= 5), 5000, 3000)' },
+  { name: 'OR', label: '或（任一满足）', category: '逻辑函数', syntax: 'OR(条件1, 条件2, ...)', desc: '任意一个条件成立即返回 1（真），全部不成立时返回 0（假）。', example: 'IF(OR([专家数量] >= 3, [服务人次] >= 100), 6000, 4000)' },
+  { name: 'XOR', label: '逻辑异或', category: '逻辑函数', syntax: 'XOR(条件1, 条件2, ...)', desc: '当成立的条件个数为奇数时返回 1（真），否则返回 0（假）。', example: 'IF(XOR([专家数量] >= 2, [医护人次] >= 10), 4500, 3500)' },
+  { name: 'NOT', label: '逻辑取反', category: '逻辑函数', syntax: 'NOT(条件)', desc: '对条件结果取反：条件成立返回 0，不成立返回 1。', example: 'IF(NOT([拜访时长] < 30), 600, 480)' },
+
+  /* 数字函数 */
+  { name: 'AVERAGE', label: '求平均值', category: '数字函数', syntax: 'AVERAGE(数值1, 数值2, ...)', desc: '计算多个数值或字段的算术平均值。', example: 'AVERAGE(500, 600, 700)' },
+  { name: 'COUNT', label: '计数', category: '数字函数', syntax: 'COUNT(值1, 值2, ...)', desc: '统计参数中有效数值的个数。', example: 'COUNT([专家数量], [医护人次]) × 500', optionalArgs: true },
+  { name: 'COUNTIF', label: '条件计数', category: '数字函数', syntax: 'COUNTIF(数值1, 数值2, ..., "条件")', desc: '统计满足指定条件（如 ">=10"）的数值个数。', example: 'COUNTIF([专家数量], [医护人次], ">=2") × 300' },
+  { name: 'MAX', label: '取最大值', category: '数字函数', syntax: 'MAX(数值1, 数值2, ...)', desc: '返回所有参数中的最大值，常用于保底金额或超员非负保护。', example: '10000 + MAX(0, [参会人数] - 20) × 500' },
+  { name: 'MIN', label: '取最小值', category: '数字函数', syntax: 'MIN(数值1, 数值2, ...)', desc: '返回所有参数中的最小值，常用于设置封顶上限金额。', example: 'MIN(5000, [专家数量] × 600 + [医护人次] × 200)' },
+  { name: 'ROUND', label: '四舍五入', category: '数字函数', syntax: 'ROUND(数值, 小数位数)', desc: '按指定小数位数四舍五入，小数位默认为 0（取整）。', example: 'ROUND(500 × [档位系数], 0)' },
+  { name: 'INT', label: '向下取整', category: '数字函数', syntax: 'INT(数值)', desc: '将数值向下舍入为最接近的整数。', example: 'INT([拜访时长] ÷ 15) × 150' },
+  { name: 'MOD', label: '取余数', category: '数字函数', syntax: 'MOD(被除数, 除数)', desc: '返回两数相除后的余数，常用于判断整倍数或余量加价。', example: 'IF(MOD([参会人数], 10) > 0, 500, 0)' },
+  { name: 'PRODUCT', label: '求乘积', category: '数字函数', syntax: 'PRODUCT(数值1, 数值2, ...)', desc: '返回所有参数相乘的结果。', example: 'PRODUCT([参会人数], 300)' },
+  { name: 'SUM', label: '求和', category: '数字函数', syntax: 'SUM(数值1, 数值2, ...)', desc: '计算所有数值或分项表达式的总和。', example: 'SUM([专家数量] × 600, [医护人次] × 200, 1000)' },
+  { name: 'SUMPRODUCT', label: '乘积之和', category: '数字函数', syntax: 'SUMPRODUCT(数量1, 单价1, 数量2, 单价2, ...)', desc: '将成对参数两两相乘后再求和，适合多项目组合报价。', example: 'SUMPRODUCT([专家数量], 600, [医护人次], 200)' },
+  { name: 'SUMIF', label: '条件求和', category: '数字函数', syntax: 'SUMIF(数值1, 数值2, ..., "条件")', desc: '仅对满足指定条件的数值进行求和。', example: 'SUMIF(600, 1200, 300, ">=500")' },
+  { name: 'NUM', label: '转为数字', category: '数字函数', syntax: 'NUM(值)', desc: '将文本或布尔值转换为可参与计算的数字。', example: 'NUM("500") × [档位系数]' },
+  { name: 'RMBUPPER', label: '人民币大写', category: '数字函数', syntax: 'RMBUPPER(金额)', desc: '将数字金额转换为中文人民币大写形式（预览文本结果）。', example: 'RMBUPPER(1280.5)' },
+  { name: 'ROUNDUP', label: '向上舍入', category: '数字函数', syntax: 'ROUNDUP(数值, 小数位数)', desc: '远离零方向向上舍入到指定小数位，默认保留 0 位小数。', example: 'ROUNDUP([拜访时长] ÷ 15, 0) × 100' },
+  { name: 'ROUNDDOWN', label: '向下舍入', category: '数字函数', syntax: 'ROUNDDOWN(数值, 小数位数)', desc: '趋向零方向向下舍入到指定小数位，默认保留 0 位小数。', example: 'ROUNDDOWN([拜访时长] ÷ 10, 0) × 80' },
+  { name: 'POWER', label: '乘幂运算', category: '数字函数', syntax: 'POWER(底数, 指数)', desc: '返回底数的指数次幂。', example: 'ROUND(1000 × POWER(1.05, 2), 2)' },
+  { name: 'LN', label: '自然对数', category: '数字函数', syntax: 'LN(正数)', desc: '返回正数的自然对数（以 e 为底）。', example: 'ROUND(LN(MAX(1, [参会人数])) × 1000, 0)' },
+  { name: 'SQRT', label: '平方根', category: '数字函数', syntax: 'SQRT(非负数)', desc: '返回非负数的算术平方根。', example: 'ROUND(SQRT([参会人数]) × 500, 0)' },
+  { name: 'CEIL', label: '向上取整', category: '数字函数', syntax: 'CEIL(数值)', desc: '向上取整为整数。例如每 15 分钟收 100 元，16 分钟按 2 段算共 200 元。', example: 'CEIL([拜访时长] ÷ 15) × 100' },
+  { name: 'FLOOR', label: '向下取整', category: '数字函数', syntax: 'FLOOR(数值)', desc: '向下取整为整数。例如每满 10 分钟收 80 元，26 分钟算 2 段共 160 元。', example: 'FLOOR([拜访时长] ÷ 10) × 80' },
+
+  /* 文本函数 */
+  { name: 'CONCAT', label: '文本拼接', category: '文本函数', syntax: 'CONCAT(文本1, 文本2, ...)', desc: '将多个文本或数值按顺序拼接为一段文本。', example: 'CONCAT("标准报价：", 500, "元")', optionalArgs: true },
+  { name: 'TEXT', label: '转为文本', category: '文本函数', syntax: 'TEXT(数值, "格式")', desc: '按指定格式（如 "0.00"）将数值转为文本。', example: 'TEXT(500 × [档位系数], "0.00")' },
+  { name: 'LEN', label: '文本长度', category: '文本函数', syntax: 'LEN(文本)', desc: '返回文本字符串的字符个数。', example: 'LEN("标准价目") × 100' },
+  { name: 'LEFT', label: '左侧截取', category: '文本函数', syntax: 'LEFT(文本, 字符数)', desc: '从文本左侧开始截取指定长度的字符。', example: 'LEFT("2026-11-26", 4)' },
+  { name: 'RIGHT', label: '右侧截取', category: '文本函数', syntax: 'RIGHT(文本, 字符数)', desc: '从文本右侧开始截取指定长度的字符。', example: 'RIGHT("BJ-001", 3)' },
+  { name: 'MID', label: '中间截取', category: '文本函数', syntax: 'MID(文本, 起始位置, 长度)', desc: '从文本指定位置（从 1 开始）截取指定长度的字符。', example: 'MID("2026-11-26", 6, 2)' },
+  { name: 'TRIM', label: '去除首尾空格', category: '文本函数', syntax: 'TRIM(文本)', desc: '去除文本首尾多余空白字符。', example: 'TRIM("  标准价  ")' },
+  { name: 'REPLACE', label: '文本替换', category: '文本函数', syntax: 'REPLACE(原文本, 查找文本, 替换文本)', desc: '将原文本中的指定内容替换为新文本。', example: 'REPLACE("1000元", "元", "")' },
+
+  /* 时间函数 */
+  { name: 'CURDATE', label: '当前日期', category: '时间函数', syntax: 'CURDATE()', desc: '返回当前系统日期（YYYY-MM-DD 格式），无需参数。', example: 'CURDATE()', zeroArgs: true },
+  { name: 'NOW', label: '当前时间', category: '时间函数', syntax: 'NOW()', desc: '返回当前日期与时间（YYYY-MM-DD HH:mm:ss），无需参数。', example: 'NOW()', zeroArgs: true },
+  { name: 'YEAR', label: '提取年份', category: '时间函数', syntax: 'YEAR(日期)', desc: '从日期文本（不填默认今天）中提取 4 位年份数字。', example: 'YEAR(CURDATE())', optionalArgs: true },
+  { name: 'MONTH', label: '提取月份', category: '时间函数', syntax: 'MONTH(日期)', desc: '从日期文本（不填默认今天）中提取月份（1~12）。', example: 'IF(MONTH(CURDATE()) >= 10, 1200, 1000)', optionalArgs: true },
+  { name: 'DAY', label: '提取日期', category: '时间函数', syntax: 'DAY(日期)', desc: '从日期文本（不填默认今天）中提取当月第几天（1~31）。', example: 'DAY(CURDATE())', optionalArgs: true },
+  { name: 'DATEDIF', label: '日期差值', category: '时间函数', syntax: 'DATEDIF("开始日期", "结束日期", "D")', desc: '计算两个日期之间相差的天数（"D"）、月数（"M"）或年数（"Y"）。', example: 'DATEDIF("2026-01-01", "2026-01-11", "D") × 200' },
+
+  /* 高级函数 */
+  { name: 'ABS', label: '绝对值', category: '高级函数', syntax: 'ABS(数值)', desc: '返回数值的绝对值（非负数）。', example: 'ABS([参会人数] - 20) × 100' },
+  { name: 'COALESCE', label: '取首个有效值', category: '高级函数', syntax: 'COALESCE(值1, 值2, ...)', desc: '返回参数中第一个非空且有效的值，适合做默认兜底值。', example: 'COALESCE([参会人数], 20) × 300' },
+  { name: 'SWITCH', label: '多分支匹配', category: '高级函数', syntax: 'SWITCH(表达式, 匹配1, 结果1, ..., 默认结果)', desc: '将表达式与多个值逐一比对，命中则返回对应结果，否则返回默认值。', example: 'SWITCH([专家数量], 1, 800, 2, 1500, 2000)' }
+];
+
+export const formulaFunctionByName = new Map(formulaFunctions.map((fn) => [fn.name, fn]));
+
+export const formulaFunctionCategories = [
+  { id: 'common', title: '常用函数', defaultOpen: true, names: ['SUM', 'CONCAT', 'IF', 'ROUND', 'CURDATE', 'TEXT'] },
+  { id: 'logic', title: '逻辑函数', defaultOpen: false, names: ['IF', 'IFS', 'AND', 'OR', 'XOR', 'NOT'] },
+  { id: 'text', title: '文本函数', defaultOpen: false, names: ['CONCAT', 'TEXT', 'LEN', 'LEFT', 'RIGHT', 'MID', 'TRIM', 'REPLACE'] },
+  { id: 'number', title: '数字函数', defaultOpen: false, names: ['AVERAGE', 'COUNT', 'COUNTIF', 'MAX', 'MIN', 'ROUND', 'INT', 'MOD', 'PRODUCT', 'SUM', 'SUMPRODUCT', 'SUMIF', 'NUM', 'RMBUPPER', 'ROUNDUP', 'ROUNDDOWN', 'POWER', 'LN', 'SQRT', 'CEIL', 'FLOOR'] },
+  { id: 'time', title: '时间函数', defaultOpen: false, names: ['CURDATE', 'NOW', 'YEAR', 'MONTH', 'DAY', 'DATEDIF'] },
+  { id: 'advanced', title: '高级函数', defaultOpen: false, names: ['ABS', 'COALESCE', 'SWITCH'] }
 ];
 
 export const operators: Record<string, string> = {

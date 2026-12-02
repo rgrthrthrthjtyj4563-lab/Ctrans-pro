@@ -1,6 +1,7 @@
 /**
- * 新增外部已准入合作弹窗 · 药厂侧（单家快速添加 + CSV 批量导入双模式）
+ * 新增外部已准入合作弹窗 · 药厂侧（单家快速添加 + Excel 批量导入双模式）
  * 适用于客户已在本厂自有系统或线下完成准入审核的服务商，直接建立生效合作关系。
+ * 服务商按系统生成的企业码定位（不按统一社会信用代码）。
  * 校验口径：已注册 → 租户正常 → 非生效/非暂停关系 → 无在途准入任务（含待服务商提交/审核中/已驳回）；
  * 历史终止方向允许重新建立（新建生效周期，历史保留）。
  * 提交统一走 cooperationModel.importRelationshipsBatch 整批原子落库。
@@ -11,61 +12,49 @@ import { Button } from '../components/Button';
 import { Modal } from '../components/Modal';
 import type { ToastMessage } from '../components/Toast';
 import { usePermission } from '../context/PermissionContext';
-import { PROVIDER_USCC_OF_ORG, useVendorAccess } from '../context/VendorAccessContext';
+import { useVendorAccess } from '../context/VendorAccessContext';
 import { getTenantRegistrySnapshot } from '../data/tenantRegistry';
 import {
   importRelationshipsBatch,
   relationshipBetween,
   relationshipSourceLabel,
 } from '../data/cooperationModel';
+import { buildXlsx, parseXlsx } from '../utils/xlsxLite';
 import { EXTERNAL_IMPORT_DECLARATION } from './vendor-management/parts';
 import { DrawerTabs } from './vendor-access/shared';
 import { Field, InfoBanner, inputStyle } from './permUi';
 
 const mono = "'JetBrains Mono', monospace";
 const INFLIGHT_ACCESS_STATUSES = ['待服务商提交', '审核中', '已驳回'];
+/** 企业码：系统生成的 8 位大写字母数字（如 T6KW4ZQP） */
+const ENTERPRISE_CODE_RE = /^[0-9A-Z]{8}$/;
 
 interface ProviderCandidate {
   orgId: string;
   name: string;
+  code: string;
   uscc: string;
   status: string;
 }
 
-/** 汇总系统全部已注册服务商（注册中心优先 + 内置映射兜底） */
-function allRegisteredProviders(): ProviderCandidate[] {
-  const byOrg = new Map<string, ProviderCandidate>();
-  for (const t of getTenantRegistrySnapshot().tenants) {
-    if (t.type !== 'provider') continue;
-    byOrg.set(t.enterpriseOrgId, {
-      orgId: t.enterpriseOrgId,
-      name: t.legalName,
-      uscc: t.uscc.trim().toUpperCase(),
-      status: t.status,
-    });
-  }
-  for (const [orgId, v] of Object.entries(PROVIDER_USCC_OF_ORG)) {
-    if (byOrg.has(orgId)) continue;
-    byOrg.set(orgId, { orgId, name: v.name, uscc: v.uscc.toUpperCase(), status: 'active' });
-  }
-  return [...byOrg.values()];
+/** 按企业码定位已注册的服务商租户（仅服务商类型；药厂企业码不匹配） */
+function lookupProvider(code: string): ProviderCandidate | null {
+  const c = code.trim().toUpperCase();
+  if (!c) return null;
+  const t = getTenantRegistrySnapshot().tenants.find((x) => x.type === 'provider' && x.primaryCode.toUpperCase() === c);
+  return t ? { orgId: t.enterpriseOrgId, name: t.legalName, code: t.primaryCode, uscc: t.uscc, status: t.status } : null;
 }
 
-/** 按统一社会信用代码定位服务商主体 */
-function lookupProvider(uscc: string): ProviderCandidate | null {
-  const u = uscc.trim().toUpperCase();
-  if (!u) return null;
-  return allRegisteredProviders().find((p) => p.uscc === u) ?? null;
-}
-
-/** 真实下载 CSV 模板 */
+/** 下载 Excel 模板 */
 function downloadTemplate() {
-  const csv = '\uFEFF服务商名称,统一社会信用代码\n（示例，请删除此行）某某医药科技有限公司,91330100MA27WXY000\n';
-  const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
+  const blob = buildXlsx([
+    ['服务提供方名称', '企业码'],
+    ['（示例，请删除此行）某某医药科技有限公司', 'A1B2C3D4'],
+  ]);
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
-  a.download = '服务商导入模板.csv';
+  a.download = '服务提供方导入模板.xlsx';
   a.click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
@@ -76,7 +65,7 @@ function sizeTextOf(bytes: number): string {
 
 interface ImportRow {
   name: string;
-  uscc: string;
+  code: string;
 }
 
 interface ValidatedRow extends ImportRow {
@@ -106,21 +95,12 @@ export function CoopImportModal({
   const [submitting, setSubmitting] = useState(false);
 
   // ── 单家快速添加状态 ──
-  const [singleUscc, setSingleUscc] = useState('');
+  const [singleCode, setSingleCode] = useState('');
 
-  // ── CSV 批量导入状态 ──
+  // ── Excel 批量导入状态 ──
   const [file, setFile] = useState<{ name: string; sizeText: string } | null>(null);
   const [rows, setRows] = useState<ImportRow[] | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
-
-  /** 可快捷选用的未合作/已终止服务商候选 */
-  const selectableProviders = useMemo(() => {
-    return allRegisteredProviders().filter((p) => {
-      if (p.status !== 'active') return false;
-      const rel = relationshipBetween(pharmaTenantId, p.orgId);
-      return !rel || rel.status === 'terminated';
-    });
-  }, [pharmaTenantId]);
 
   /** 校验单家服务商建联条件 */
   function validateProviderCandidate(provider: ProviderCandidate | null): {
@@ -130,7 +110,7 @@ export function CoopImportModal({
     inflightStatus?: string;
   } {
     if (!provider) {
-      return { error: '该服务商尚未注册本系统，请先由软件服务方完成企业开户', relStatusLabel: '—' };
+      return { error: '未找到该企业码对应的服务提供方，请核对企业码，或先由软件服务方完成企业开户', relStatusLabel: '—' };
     }
     if (provider.status !== 'active') {
       return {
@@ -143,14 +123,12 @@ export function CoopImportModal({
       ? '尚未合作'
       : rel.status === 'active'
         ? `合作中（${relationshipSourceLabel(rel.source)}）`
-        : rel.status === 'paused'
-          ? '已暂停'
-          : '已终止（可重建新周期）';
+        : '已停止';
     if (rel?.status === 'active') {
       return { error: `合作关系已生效（${relationshipSourceLabel(rel.source)}），无需重复建立`, relStatusLabel };
     }
-    if (rel?.status === 'paused') {
-      return { error: '存在暂停中的合作，请直接在合作关系台账执行「恢复」', relStatusLabel };
+    if (rel?.status === 'stopped') {
+      return { error: '与该服务提供方的合作已停止，请直接在合作关系台账执行「恢复合作」', relStatusLabel };
     }
     const inflight = records.find(
       (t) =>
@@ -165,20 +143,20 @@ export function CoopImportModal({
         inflightStatus: inflight.status,
       };
     }
-    return { recreateHint: rel?.status === 'terminated', relStatusLabel };
+    return { recreateHint: false, relStatusLabel };
   }
 
   const singleCheck = useMemo(() => {
-    const trimmed = singleUscc.trim().toUpperCase();
+    const trimmed = singleCode.trim().toUpperCase();
     if (!trimmed) return null;
-    if (!/^[0-9A-Z]{18}$/.test(trimmed)) {
-      return { formatError: '请输入完整的 18 位统一社会信用代码' };
+    if (!ENTERPRISE_CODE_RE.test(trimmed)) {
+      return { formatError: '请输入完整的企业码（8 位字母或数字）' };
     }
     const provider = lookupProvider(trimmed);
     const check = validateProviderCandidate(provider);
     return { provider, ...check };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [singleUscc, records, pharmaTenantId]);
+  }, [singleCode, records, pharmaTenantId]);
 
   const validated = useMemo<ValidatedRow[]>(() => {
     if (!rows) return [];
@@ -187,15 +165,16 @@ export function CoopImportModal({
       let registeredName: string | undefined;
       let nameMismatch = false;
       let recreateHint = false;
-      if (!r.name.trim()) errors.push('服务商名称为空');
-      if (!/^[0-9A-Z]{18}$/.test(r.uscc.trim().toUpperCase())) {
-        errors.push('统一社会信用代码须为 18 位');
+      if (!r.name.trim()) errors.push('服务提供方名称为空');
+      const code = r.code.trim().toUpperCase();
+      if (!ENTERPRISE_CODE_RE.test(code)) {
+        errors.push('企业码须为 8 位字母或数字');
       } else {
-        const dup = rows.findIndex((x, j) => j < idx && x.uscc.trim().toUpperCase() === r.uscc.trim().toUpperCase());
+        const dup = rows.findIndex((x, j) => j < idx && x.code.trim().toUpperCase() === code);
         if (dup >= 0) {
           errors.push(`与第 ${dup + 2} 行重复（文件内重复）`);
         } else {
-          const provider = lookupProvider(r.uscc);
+          const provider = lookupProvider(code);
           registeredName = provider?.name;
           if (provider && r.name.trim() && r.name.trim() !== provider.name) {
             nameMismatch = true;
@@ -223,38 +202,32 @@ export function CoopImportModal({
     Boolean(singleCheck && 'provider' in singleCheck && singleCheck.provider && !singleCheck.error) && declared && !submitting;
   const canSubmitBatch = rows !== null && validated.length > 0 && errCount === 0 && declared && !submitting;
 
-  function pickFile(f: File | null) {
+  async function pickFile(f: File | null) {
     if (!f) return;
-    const lower = f.name.toLowerCase();
-    if (lower.endsWith('.xlsx') || lower.endsWith('.xls')) {
-      addToast({
-        type: 'info',
-        title: '请使用 CSV 格式上传',
-        description: 'Excel 文件请「另存为 CSV UTF-8（逗号分隔）」后重新上传。',
-      });
+    if (!f.name.toLowerCase().endsWith('.xlsx')) {
+      addToast({ type: 'error', title: '仅支持 .xlsx 文件', description: '请使用 Excel 2007 及以上格式（.xlsx）。' });
       return;
     }
-    if (!lower.endsWith('.csv')) {
-      addToast({ type: 'error', title: '仅支持 .csv 文件' });
-      return;
-    }
-    const reader = new FileReader();
-    reader.onload = () => {
-      const text = String(reader.result ?? '').replace(/^\uFEFF/, '');
-      const lines = text.split(/\r?\n/).map((s) => s.trim()).filter(Boolean);
+    try {
+      const matrix = await parseXlsx(f);
       const out: ImportRow[] = [];
-      lines.forEach((line, i) => {
-        const cols = line.split(/[,，\t]/).map((s) => s.trim());
-        if (i === 0 && /名称|信用代码/.test(cols.join(''))) return;
-        out.push({ name: cols[0] ?? '', uscc: cols[1] ?? '' });
+      matrix.forEach((cells, i) => {
+        const name = (cells[0] ?? '').trim();
+        const code = (cells[1] ?? '').trim();
+        if (!name && !code) return;
+        if (i === 0 && !code && /名称|企业码/.test(name)) return;
+        out.push({ name, code });
       });
       setFile({ name: f.name, sizeText: sizeTextOf(f.size) });
       setRows(out);
       if (out.length === 0) {
-        addToast({ type: 'error', title: '未解析到数据行', description: '请确认文件内容：每行 = 服务商名称, 统一社会信用代码。' });
+        addToast({ type: 'error', title: '未解析到数据行', description: '请确认文件内容：每行 = 服务提供方名称、企业码两列。' });
       }
-    };
-    reader.readAsText(f);
+    } catch (e) {
+      setFile(null);
+      setRows(null);
+      addToast({ type: 'error', title: '文件解析失败', description: e instanceof Error ? e.message : '请检查是否为有效的 xlsx 文件。' });
+    }
   }
 
   function resetBatch() {
@@ -283,7 +256,7 @@ export function CoopImportModal({
     for (const a of res.audits) {
       logAudit({
         module: '合作关系',
-        action: batchMode ? '导入合作服务商（外部已准入）' : '单家新增外部已准入合作',
+        action: batchMode ? '导入合作服务提供方（外部已准入）' : '单家新增外部已准入合作',
         target: a.target,
         resource: 'cooperation.import',
         reason: EXTERNAL_IMPORT_DECLARATION,
@@ -293,7 +266,7 @@ export function CoopImportModal({
     if (batchMode) {
       logAudit({
         module: '合作关系',
-        action: '批量导入合作服务商（外部已准入）',
+        action: '批量导入合作服务提供方（外部已准入）',
         target: `共 ${res.created.length} 家`,
         resource: 'cooperation.import',
         reason: EXTERNAL_IMPORT_DECLARATION,
@@ -303,9 +276,9 @@ export function CoopImportModal({
     addToast({
       type: 'success',
       title: batchMode
-        ? `已导入 ${res.created.length} 家，合作即时生效（外部准入）`
-        : `已与「${providerRows[0]?.name}」建立合作（外部准入）`,
-      description: '承接业务还需配置品种授权，可在合作关系列表行点击「业务授权」继续配置。',
+        ? `已导入 ${res.created.length} 家，合作即时生效（外部已准入）`
+        : `已与「${providerRows[0]?.name}」建立合作（外部已准入）`,
+      description: '承接业务还需配置品种授权，可在合作关系列表行点击「品种授权」继续配置。',
     });
     onImported?.(res.created.map((c) => c.providerTenantId));
     onClose();
@@ -317,9 +290,9 @@ export function CoopImportModal({
       executeSubmit([{ orgId: singleCheck.provider.orgId, name: singleCheck.provider.name }], false);
       return;
     }
-    const okRows = validated.filter((r) => !r.error);
-    const providerRows = okRows
-      .map((row) => lookupProvider(row.uscc))
+    const providerRows = validated
+      .filter((r) => !r.error)
+      .map((row) => lookupProvider(row.code))
       .filter((p): p is ProviderCandidate => !!p);
     executeSubmit(providerRows, true);
   }
@@ -357,43 +330,26 @@ export function CoopImportModal({
         <DrawerTabs<'single' | 'batch'>
           tabs={[
             { key: 'single', label: '单家快速添加' },
-            { key: 'batch', label: 'CSV 批量导入' },
+            { key: 'batch', label: 'Excel 批量导入' },
           ]}
           active={mode}
           onChange={setMode}
         />
 
         <InfoBanner>
-          适用于<strong>已在贵司内部系统或线下完成准入审核</strong>的服务商：直接建立生效合作，无需在平台重复提交资质材料。目标服务商须已在本系统完成开户且平台服务正常。
+          适用于<strong>已在贵司内部系统或线下完成准入审核</strong>的服务提供方：直接建立生效合作，无需在平台重复提交资质材料。目标服务提供方须已在本系统完成开户且平台服务正常。
         </InfoBanner>
 
         {mode === 'single' ? (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-            {selectableProviders.length > 0 && (
-              <Field label="快捷选择已开户未合作服务商（可选）" hint="选定后将自动填入对应统一社会信用代码">
-                <select
-                  value={selectableProviders.some((p) => p.uscc === singleUscc.trim().toUpperCase()) ? singleUscc.trim().toUpperCase() : ''}
-                  onChange={(e) => setSingleUscc(e.target.value)}
-                  style={inputStyle}
-                >
-                  <option value="">请选择或直接在下方输入 18 位统一社会信用代码…</option>
-                  {selectableProviders.map((p) => (
-                    <option key={p.orgId} value={p.uscc}>
-                      {p.name}（{p.uscc}）
-                    </option>
-                  ))}
-                </select>
-              </Field>
-            )}
-
-            <Field label="统一社会信用代码" required hint="输入 18 位代码后自动校验系统注册主体与当前合作状态">
+            <Field label="企业码" required hint="输入服务提供方的系统企业码后自动校验注册主体与当前合作状态">
               <div style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
                 <Search size={14} style={{ position: 'absolute', left: 10, color: '#9CA3AF' }} aria-hidden />
                 <input
-                  value={singleUscc}
-                  onChange={(e) => setSingleUscc(e.target.value.toUpperCase().slice(0, 18))}
-                  placeholder="例如：91310115MA1K38889X"
-                  style={{ ...inputStyle, paddingLeft: 32, fontFamily: mono }}
+                  value={singleCode}
+                  onChange={(e) => setSingleCode(e.target.value.toUpperCase().replace(/[^0-9A-Z]/g, '').slice(0, 8))}
+                  placeholder="例如：T6KW4ZQP"
+                  style={{ ...inputStyle, paddingLeft: 32, fontFamily: mono, letterSpacing: 1 }}
                 />
               </div>
             </Field>
@@ -416,8 +372,12 @@ export function CoopImportModal({
                       <div style={{ fontWeight: 600 }}>{singleCheck.provider.name}</div>
                     </div>
                     <div>
+                      <div style={{ fontSize: 'var(--fs-11)', color: 'var(--color-text-3)', marginBottom: 2 }}>企业码</div>
+                      <div style={{ fontFamily: mono }}>{singleCheck.provider.code}</div>
+                    </div>
+                    <div>
                       <div style={{ fontSize: 'var(--fs-11)', color: 'var(--color-text-3)', marginBottom: 2 }}>统一社会信用代码</div>
-                      <div style={{ fontFamily: mono }}>{singleCheck.provider.uscc}</div>
+                      <div style={{ fontFamily: mono }}>{singleCheck.provider.uscc || '—'}</div>
                     </div>
                     <div>
                       <div style={{ fontSize: 'var(--fs-11)', color: 'var(--color-text-3)', marginBottom: 2 }}>平台服务状态</div>
@@ -451,7 +411,7 @@ export function CoopImportModal({
                   </div>
                 ) : (
                   <div style={{ padding: '10px 14px', background: '#E6F5ED', borderTop: '1px solid #C8E9D6', fontSize: 'var(--fs-12)', color: '#248A5A', fontWeight: 500 }}>
-                    ✓ 核验通过，可建立生效合作{singleCheck.recreateHint ? '（该服务商存在历史终止记录，将新建合作周期并保留历史档案）' : ''}
+                    ✓ 核验通过，可建立生效合作{singleCheck.recreateHint ? '（该服务提供方存在历史终止记录，将新建合作周期并保留历史档案）' : ''}
                   </div>
                 )}
               </div>
@@ -460,21 +420,21 @@ export function CoopImportModal({
         ) : (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
             <div style={{ fontSize: 'var(--fs-12)', color: 'var(--color-text-2)' }}>
-              模板列：<strong>服务商名称、统一社会信用代码</strong>（仅 CSV UTF-8，Excel 请另存为 CSV 上传）。{' '}
+              模板列：<strong>服务提供方名称、企业码</strong>（.xlsx 文件）。{' '}
               <a
                 style={{ color: 'var(--color-brand)', fontWeight: 600, textDecoration: 'underline', cursor: 'pointer' }}
                 onClick={downloadTemplate}
               >
-                下载 CSV 模板
+                下载 Excel 模板
               </a>
             </div>
 
             <input
               ref={inputRef}
               type="file"
-              accept=".csv,.xlsx,.xls"
+              accept=".xlsx"
               style={{ display: 'none' }}
-              onChange={(e) => { pickFile(e.target.files?.[0] ?? null); e.target.value = ''; }}
+              onChange={(e) => { void pickFile(e.target.files?.[0] ?? null); e.target.value = ''; }}
             />
             <div
               onClick={() => inputRef.current?.click()}
@@ -486,8 +446,8 @@ export function CoopImportModal({
               <div style={{ width: 36, height: 36, borderRadius: 10, background: 'var(--color-brand-subtle)', color: 'var(--color-brand)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
                 <Upload size={16} />
               </div>
-              <div style={{ fontSize: 'var(--fs-13)', fontWeight: 600, color: 'var(--color-text-1)' }}>点击选择 CSV 文件上传</div>
-              <div style={{ fontSize: 'var(--fs-12)', color: 'var(--color-text-3)' }}>《服务商导入模板》· 填写服务商名称与统一社会信用代码</div>
+              <div style={{ fontSize: 'var(--fs-13)', fontWeight: 600, color: 'var(--color-text-1)' }}>点击选择 Excel 文件上传</div>
+              <div style={{ fontSize: 'var(--fs-12)', color: 'var(--color-text-3)' }}>《服务提供方导入模板》· 填写服务提供方名称与企业码</div>
             </div>
 
             {file && (
@@ -509,7 +469,7 @@ export function CoopImportModal({
                     <table style={{ width: '100%', borderCollapse: 'collapse' }}>
                       <thead>
                         <tr>
-                          {['行', '导入名称', '系统注册名称', '统一社会信用代码', '校验结果'].map((h) => (
+                          {['行', '导入名称', '系统注册名称', '企业码', '校验结果'].map((h) => (
                             <th key={h} style={{ textAlign: 'left', padding: '8px 12px', fontSize: 'var(--fs-12)', fontWeight: 600, color: '#667085', background: '#F9FAFB', borderBottom: '1px solid var(--color-border)', whiteSpace: 'nowrap' }}>{h}</th>
                           ))}
                         </tr>
@@ -527,7 +487,7 @@ export function CoopImportModal({
                                 </span>
                               ) : '—'}
                             </td>
-                            <td style={{ ...tdBase, fontFamily: mono }}>{r.uscc || '—'}</td>
+                            <td style={{ ...tdBase, fontFamily: mono }}>{r.code || '—'}</td>
                             <td style={tdBase}>
                               {r.error ? (
                                 <span style={{ fontSize: 'var(--fs-12)', color: '#C73A3A' }}>{r.error}</span>

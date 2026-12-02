@@ -69,16 +69,10 @@ export interface ServingScopeView {
   isProviderSession: boolean;
   /** 药厂会话（TENANT · pharma） */
   isPharmaSession: boolean;
-  /** 当前合作状态（非服务商会话默认 "active"） */
+  /** 当前合作状态（仅用于状态信息展示；不再用于拦截服务商侧既有业务页面操作） */
   cooperationStatus: RelationshipStatus;
-  /** 合作暂停/终止原因 */
+  /** 合作停止说明 */
   cooperationReason?: string;
-  /** 是否允许新增类业务（仅 active 为 true；非服务商会话恒为 true） */
-  canCreateNewBiz: boolean;
-  /** 是否允许在途收尾写操作（active 与 paused 为 true，terminated 为 false；非服务商会话恒为 true） */
-  canFinishInflight: boolean;
-  /** 是否为纯只读归档态（仅服务商会话且 terminated 为 true） */
-  isReadOnlyArchive: boolean;
   /** 服务商四要素匹配（provider + 当前药厂 + 品种 + 派生区域）；denied 时恒 false */
   matchesProviderRow: (row: ServingBizRow) => boolean;
   /** 药厂会话本厂匹配（行归属本药厂才可见；未标注归属的行不可见） */
@@ -100,10 +94,6 @@ export function useServingScope(): ServingScopeView {
     const denied = isProviderSession && !scope;
     const cooperationStatus: RelationshipStatus = scope?.cooperationStatus ?? "active";
     const cooperationReason = scope?.cooperationReason;
-    const canCreateNewBiz = !isProviderSession || (Boolean(scope) && cooperationStatus === "active");
-    const canFinishInflight =
-      !isProviderSession || (Boolean(scope) && (cooperationStatus === "active" || cooperationStatus === "paused"));
-    const isReadOnlyArchive = isProviderSession && Boolean(scope) && cooperationStatus === "terminated";
 
     const matchesProviderRow = (row: ServingBizRow): boolean => {
       if (denied) return false;
@@ -131,13 +121,10 @@ export function useServingScope(): ServingScopeView {
       isPharmaSession,
       cooperationStatus,
       cooperationReason,
-      canCreateNewBiz,
-      canFinishInflight,
-      isReadOnlyArchive,
       matchesProviderRow,
       matchesPharmaRow,
     };
-    // revision：合作数据变化（暂停/撤销/跨tab）；memberRev：调岗/成员身份变化；
+    // revision：合作数据变化（停止/恢复/授权调整/跨tab）；memberRev：调岗/成员身份变化；
     // orgs：部门业务范围配置变化——三者任一变化都强制重算范围
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [principal, assignments, revision, memberRev, orgs]);

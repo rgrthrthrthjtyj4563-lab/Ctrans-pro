@@ -41,7 +41,7 @@ export function ExecutionChainConfig({ currentRole: _currentRole }: Props) {
     <div style={{ display: "flex", flexDirection: "column", height: "100%" }}>
       <PageHeader
         title="执行链路配置"
-        description="2026-11 起工作组体系下线：新任务统一走三级直达链路（服务商直接分配服务专员），不可切回四级；已创建任务按创建时链路执行。"
+        description="2026-11 起工作组体系下线：新任务统一走三级直达链路（服务提供方直接分配服务专员），不可切回四级；已创建任务按创建时链路执行。"
         actions={<Tag label="三级直达（固定）" color="brand" />}
       />
       <div style={{ flex: 1, overflow: "auto", padding: 16 }}>
@@ -221,7 +221,7 @@ export function ExecutionChainConfig({ currentRole: _currentRole }: Props) {
                 }}
               >
                 <Info size={14} />{" "}
-                承接环节已停用：由服务提供商直接分配工作量给服务专员；该链路不经过部门承接层
+                承接环节已停用：由服务提供方直接分配工作量给服务专员；该链路不经过部门承接层
               </span>
             )}
           </div>
@@ -243,9 +243,9 @@ export function ExecutionChainConfig({ currentRole: _currentRole }: Props) {
             新旧任务口径
           </div>
           <div style={{ fontSize: "var(--fs-13)", color: "#667085", lineHeight: 1.7 }}>
-            新推广任务：药厂发包 → 服务商承接 → 有分派权限的服务商成员分配工作量 → 专员提交 → 服务商初审，全程无需选择工作组。
+            新推广任务：药厂发包 → 服务提供方承接 → 有分派权限的服务提供方成员分配工作量 → 专员提交 → 服务提供方初审，全程无需选择工作组。
             <br />
-            在途旧四级任务：按创建时的链路快照继续办理；原经办人失效时，服务商管理员可在该单待办或详情上接手或改派给合资格人员。
+            在途旧四级任务：按创建时的链路快照继续办理；原经办人失效时，服务提供方管理员可在该单待办或详情上接手或改派给合资格人员。
             <br />
             已结束旧任务：历史列表、详情与导出按原记录展示（允许显示「工作组」），已确认的绩效与结算金额不按今天的组织重算。
           </div>
